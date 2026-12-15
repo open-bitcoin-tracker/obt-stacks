@@ -1,0 +1,4 @@
+- When you're not touching the price chart, its dot rests on the latest price, white with orange waves.
+- The chart marks where the range starts, with its opening price.
+- The chart has room at both edges, and its shading fades only towards the bottom corners.
+- The range's price change now sits above the selected range.
