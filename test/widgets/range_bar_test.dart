@@ -11,6 +11,7 @@ import '../support/test_viewport.dart';
 Future<AppStateNotifier> _pumpBar(
   WidgetTester tester, {
   bool dismissHint = true,
+  String? changeLabel,
 }) async {
   setTestViewport(tester, const Size(400, 850));
   await tester.pumpWidget(
@@ -26,6 +27,7 @@ Future<AppStateNotifier> _pumpBar(
                 range: range,
                 chartColor: Colors.orange,
                 onRange: context.read<AppStateNotifier>().setBtcRange,
+                changeLabel: changeLabel,
               ),
             ),
           );
@@ -40,6 +42,36 @@ Future<AppStateNotifier> _pumpBar(
 }
 
 void main() {
+  testWidgets('the range change sits above the pill and hides while it moves', (
+    tester,
+  ) async {
+    final app = await _pumpBar(tester, changeLabel: r'-$1,282 (-3%)');
+    double opacity() => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(
+            of: find.text(r'-$1,282 (-3%)'),
+            matching: find.byType(AnimatedOpacity),
+          ),
+        )
+        .opacity;
+    expect(opacity(), 1);
+    expect(
+      tester.getBottomLeft(find.text(r'-$1,282 (-3%)')).dy,
+      lessThan(tester.getTopLeft(find.text('1D')).dy),
+    );
+    // It starts at the first pill's edge rather than spilling past the bar.
+    final labelLeft = tester.getTopLeft(find.text(r'-$1,282 (-3%)')).dx;
+    expect(labelLeft, greaterThanOrEqualTo(16));
+    expect(labelLeft, lessThan(tester.getTopLeft(find.text('1D')).dx));
+    app.setBtcRange(BtcRange.w1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(opacity(), 0);
+    await tester.pumpAndSettle();
+    expect(opacity(), 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'range taps, vertical cycling, and picker selection keep working',
     (tester) async {

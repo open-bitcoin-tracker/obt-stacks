@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../theme/theme.dart';
 import 'range_settings_button.dart';
 
 /// Layout and moving pill for the range bar; chip callbacks belong to its owner.
@@ -23,6 +24,8 @@ class RangeBarTrack extends StatelessWidget {
     required this.onDragCancel,
     required this.chips,
     this.onSettings,
+    this.pillLabel,
+    this.pillLabelAtStart = false,
   });
   final double horizontalPadding;
   final double chipHeight;
@@ -41,6 +44,13 @@ class RangeBarTrack extends StatelessWidget {
   final GestureDragCancelCallback onDragCancel;
   final Widget chips;
   final VoidCallback? onSettings;
+  // Text shown just above the pill, centred on it or, with [pillLabelAtStart],
+  // starting at its edge; it fades out while null.
+  final String? pillLabel;
+  final bool pillLabelAtStart;
+
+  static const double _pillLabelGap = 8;
+  static const double _pillLabelHeight = 14;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +74,8 @@ class RangeBarTrack extends StatelessWidget {
         final trackInset = (chipHeight - greyBarHeight) / 2;
         final circleTop = shadowBleedTop + trackInset;
         return Stack(
+          // The pill's label rises above the track.
+          clipBehavior: Clip.none,
           children: [
             Padding(
               padding: EdgeInsets.fromLTRB(
@@ -129,6 +141,16 @@ class RangeBarTrack extends StatelessWidget {
                                     ),
                                     child: const SizedBox.expand(),
                                   ),
+                                  Positioned(
+                                    left: pillLabelAtStart ? 0 : -200,
+                                    right: -200,
+                                    top: -_pillLabelGap - _pillLabelHeight,
+                                    height: _pillLabelHeight,
+                                    child: _PillLabel(
+                                      text: pillLabel,
+                                      atStart: pillLabelAtStart,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -173,6 +195,53 @@ class RangeBarTrack extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+// The range's change above the pill. Keeps the last text while it fades out.
+class _PillLabel extends StatefulWidget {
+  const _PillLabel({required this.text, required this.atStart});
+
+  final String? text;
+  final bool atStart;
+
+  @override
+  State<_PillLabel> createState() => _PillLabelState();
+}
+
+class _PillLabelState extends State<_PillLabel> {
+  String _shown = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final text = widget.text;
+    if (text != null) _shown = text;
+    final cs = Theme.of(context).colorScheme;
+    return AnimatedOpacity(
+      opacity: text != null ? 1 : 0,
+      // Vanish at once as the pill starts moving; fade in when it lands.
+      duration: text != null
+          ? const Duration(milliseconds: 180)
+          : Duration.zero,
+      curve: Curves.easeOut,
+      child: Align(
+        alignment: widget.atStart
+            ? AlignmentDirectional.bottomStart
+            : Alignment.bottomCenter,
+        child: Text(
+          _shown,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.visible,
+          style: AppTypography.body.copyWith(
+            fontSize: 13,
+            height: 1,
+            color: cs.onSurfaceVariant,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
     );
   }
 }

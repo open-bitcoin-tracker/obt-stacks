@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../api/api.dart';
+import '../../../api/price_series.dart';
 import '../../../data/app_enums.dart';
 import '../../../services/app_haptics.dart';
 import '../../../state/state.dart';
@@ -198,7 +199,15 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
     int chartWindowEndMs;
     if (chartData.length >= 2) {
       chartWindowStartMs = chartData.first.t;
-      chartWindowEndMs = chartData.last.t;
+      // Both series append their own live "now" point, stamped when each was
+      // last rebuilt. End the window on the one actually drawn, so the curve
+      // ends where the resting dot sits rather than running past it.
+      chartWindowEndMs =
+          usesAllHistory &&
+              chartData is LivePriceSeries &&
+              chartRenderData is LivePriceSeries
+          ? chartRenderData.last.t
+          : chartData.last.t;
     } else if (chartRenderData.length >= 2) {
       chartWindowStartMs = chartRenderData.first.t;
       chartWindowEndMs = chartRenderData.last.t;

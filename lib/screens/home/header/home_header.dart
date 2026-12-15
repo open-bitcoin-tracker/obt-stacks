@@ -200,15 +200,12 @@ class _HomeHeaderState extends State<HomeHeader> {
         range: widget.range,
         currency: widget.currency,
         selectedCurrencies: widget.selectedCurrencies,
-        rangePct: widget.rangePct,
-        rangeAbsDiff: widget.rangeAbsDiff,
         rollDirection: widget.rollDirection,
         showSwipeHint: widget.showSwipeHint,
         onPriceTap: widget.onPriceTap,
         onCurrencySwipe: widget.onCurrencySwipe,
         onDismissSwipeHint: widget.onDismissSwipeHint,
         chartColor: widget.chartColor,
-        showChart: widget.showChart,
         trailing: buttonsRow,
       ),
     );
@@ -222,8 +219,16 @@ class _HomeHeaderState extends State<HomeHeader> {
       );
     }
 
+    // All starts near zero, so its change would just repeat the price.
     final rangeBar = RangeBar(
       range: widget.range,
+      changeLabel: widget.range != BtcRange.all && widget.currentPrice != null
+          ? rangeChangeLabel(
+              widget.rangePct,
+              widget.rangeAbsDiff,
+              widget.currency,
+            )
+          : null,
       chartColor: widget.chartColor,
       onRange: widget.onRange,
       onSettings: widget.onGraphSettingsTap,
@@ -375,13 +380,14 @@ class _HomeHeaderState extends State<HomeHeader> {
               : OhlcWindow.forRange(widget.range)!.intervalMinutes,
           selectionEnabled: !waiting && !widget.failed,
           onHover: widget.onHover,
-          formatHighLow: showHighLow && !waiting && !widget.failed
+          formatLabel: !waiting && !widget.failed
               ? (price) => formatFiat(
                   price,
                   widget.currency,
                   decimalsUnder10: true,
                 ).tight
               : null,
+          showHighLow: showHighLow,
         ),
         if (waiting)
           Center(

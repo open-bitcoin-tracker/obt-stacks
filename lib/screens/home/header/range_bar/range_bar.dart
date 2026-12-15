@@ -21,6 +21,7 @@ class RangeBar extends StatefulWidget {
     required this.onRange,
     required this.chartColor,
     this.onSettings,
+    this.changeLabel,
   });
 
   final BtcRange range;
@@ -29,6 +30,8 @@ class RangeBar extends StatefulWidget {
   // When non-null, a circular settings button is shown to the right of the
   // grey track, vertically aligned with it. Null hides the button.
   final VoidCallback? onSettings;
+  // The selected range's price change, shown above its pill; null shows none.
+  final String? changeLabel;
 
   @override
   State<RangeBar> createState() => _RangeBarState();
@@ -496,6 +499,15 @@ class _RangeBarState extends State<RangeBar> with TickerProviderStateMixin {
           _nudgeController.isAnimating || _hintBobController.isAnimating,
       motion: _motion,
       verticalOffset: _currentVerticalOffset,
+      // The change hides while the pill moves, so it never names the wrong
+      // range, and starts at the pill's edge on the first slot.
+      pillLabel:
+          !_dragging &&
+              _visualSelectedIndex == selectedIndex &&
+              pillRect == selectedRect
+          ? widget.changeLabel
+          : null,
+      pillLabelAtStart: selectedIndex == 0,
       onPillSettled: () {
         if (!_dragging && _visualSelectedIndex != selectedIndex) {
           setState(() => _visualSelectedIndex = selectedIndex);

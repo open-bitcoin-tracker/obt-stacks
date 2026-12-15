@@ -106,7 +106,8 @@ void main() {
             logScale: false,
             rangeKey: rangeKey,
             onHover: (_) {},
-            formatHighLow: format,
+            formatLabel: format,
+            showHighLow: true,
           ),
         ),
       ),
@@ -115,7 +116,7 @@ void main() {
     Finder labels() => find.byWidgetPredicate(
       (w) =>
           w is CustomPaint &&
-          w.painter.runtimeType.toString() == '_HighLowPainter',
+          w.painter.runtimeType.toString() == '_LabelsPainter',
     );
 
     double labelOpacity(WidgetTester tester) => tester
@@ -143,8 +144,8 @@ void main() {
       );
       expect(labels(), findsOneWidget);
       expect(labelOpacity(tester), 1);
-      // 5 at t=5000 sits outside the window, so the low is 10.
-      expect(formatted.toSet(), {90.0, 10.0});
+      // The start is 40; 5 at t=5000 sits outside the window, so the low is 10.
+      expect(formatted.toSet(), {40.0, 90.0, 10.0});
     });
 
     testWidgets('hides while the range zooms, then relabels', (tester) async {
@@ -163,6 +164,7 @@ void main() {
 
       await tester.pumpAndSettle();
       expect(labelOpacity(tester), 1);
+      // The range opens at its low, 10, which the start label then gives.
       expect(formatted.toSet(), {60.0, 10.0});
     });
   });

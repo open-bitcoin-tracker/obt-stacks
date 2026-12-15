@@ -30,9 +30,6 @@ class CurrentPrice extends StatefulWidget {
     required this.onCurrencySwipe,
     required this.onDismissSwipeHint,
     required this.chartColor,
-    required this.showChart,
-    this.rangePct,
-    this.rangeAbsDiff,
     this.trailing,
   });
 
@@ -51,9 +48,6 @@ class CurrentPrice extends StatefulWidget {
   final ValueChanged<int> onCurrencySwipe;
   final VoidCallback onDismissSwipeHint;
   final Color chartColor;
-  final bool showChart;
-  final double? rangePct;
-  final double? rangeAbsDiff;
   final Widget? trailing;
 
   @override
@@ -401,20 +395,6 @@ class _CurrentPriceState extends State<CurrentPrice>
                   deltaValue: showDelta ? _deltaValue : null,
                   currency: widget.currency,
                   fade: _deltaFade,
-                  rangePct:
-                      (h == null &&
-                          widget.showChart &&
-                          widget.range != BtcRange.all &&
-                          widget.price != null)
-                      ? widget.rangePct
-                      : null,
-                  rangeAbsDiff:
-                      (h == null &&
-                          widget.showChart &&
-                          widget.range != BtcRange.all &&
-                          widget.price != null)
-                      ? widget.rangeAbsDiff
-                      : null,
                   showSwipeHint: widget.showSwipeHint,
                 ),
               ),
@@ -427,16 +407,15 @@ class _CurrentPriceState extends State<CurrentPrice>
 }
 
 /// Subtitle line below the live price. Shows the hover timestamp while the
-/// user scrubs the chart, the signed price delta when a tick arrives, the
-/// range % change when idle, or an empty line so the column height stays stable.
+/// user scrubs the chart, the signed price delta when a tick arrives, or an
+/// empty line so the column height stays stable. The range's change sits above
+/// the selected range pill instead (see [rangeChangeLabel]).
 class _PriceSubtitle extends StatelessWidget {
   const _PriceSubtitle({
     required this.hoverLabel,
     required this.deltaValue,
     required this.currency,
     required this.fade,
-    required this.rangePct,
-    required this.rangeAbsDiff,
     required this.showSwipeHint,
   });
 
@@ -444,8 +423,6 @@ class _PriceSubtitle extends StatelessWidget {
   final double? deltaValue;
   final Currency currency;
   final Animation<double> fade;
-  final double? rangePct;
-  final double? rangeAbsDiff;
   final bool showSwipeHint;
 
   @override
@@ -486,29 +463,6 @@ class _PriceSubtitle extends StatelessWidget {
       );
     }
 
-    if (rangeAbsDiff != null || rangePct != null) {
-      final absPart = rangeAbsDiff != null
-          ? _formatRangeAbsDiff(rangeAbsDiff!, currency)
-          : '';
-      final pctPart = rangePct != null ? _formatRangePct(rangePct!) : '';
-      final label = absPart.isNotEmpty && pctPart.isNotEmpty
-          ? '$absPart ($pctPart)'
-          : absPart.isNotEmpty
-          ? absPart
-          : pctPart;
-      if (deltaWidget == null) {
-        return Text(label, style: baseStyle);
-      }
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label, style: baseStyle),
-          const SizedBox(width: 8),
-          deltaWidget,
-        ],
-      );
-    }
-
     if (deltaWidget != null) return deltaWidget;
     return Text('', style: baseStyle);
   }
@@ -530,6 +484,15 @@ final Map<(String, String?), DateFormat> _dateFormats = {};
 
 DateFormat _dateFormat(String skeleton, DateFormat Function() create) =>
     _dateFormats[(skeleton, Intl.defaultLocale)] ??= create();
+
+/// The range's change as shown above the selected range pill, such as
+/// "-$11,623 (-20%)"; null when there is neither part to show.
+String? rangeChangeLabel(double? pct, double? absDiff, Currency currency) {
+  final absPart = absDiff != null ? _formatRangeAbsDiff(absDiff, currency) : '';
+  final pctPart = pct != null ? _formatRangePct(pct) : '';
+  if (absPart.isEmpty) return pctPart.isEmpty ? null : pctPart;
+  return pctPart.isEmpty ? absPart : '$absPart ($pctPart)';
+}
 
 String _formatRangeAbsDiff(double diff, Currency currency) {
   final sign = diff >= 0 ? '+' : '-';
