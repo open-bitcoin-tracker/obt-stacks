@@ -112,10 +112,11 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
     final usdRate = context.select<LivePriceController, double?>(
       (c) => c.rates.usd,
     );
-    final usdToCurrency =
+    final liveUsdToCurrency =
         (usdRate != null && usdRate > 0 && currentPrice != null)
         ? currentPrice / usdRate
-        : 1.0;
+        : null;
+    final usdToCurrency = liveUsdToCurrency ?? 1.0;
 
     final usesAllHistory = range.usesAllHistory;
     final allHistory = context.select<LivePriceController, List<HistoryPoint>>(
@@ -167,6 +168,7 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
       series: series,
       currency: currency,
       usdToCurrencyFallback: usdToCurrency,
+      liveUsdToCurrency: liveUsdToCurrency,
       // A zero live price suppresses the appended point.
       livePrice: (intradayStale || currentPrice == null) ? 0 : currentPrice,
     );
@@ -176,6 +178,7 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
     final convertedAllHistory = priceController.convertedAllHistoryWithLive(
       currency: currency,
       usdToCurrencyFallback: usdToCurrency,
+      liveUsdToCurrency: liveUsdToCurrency,
       livePrice: currentPrice ?? 0,
     );
 

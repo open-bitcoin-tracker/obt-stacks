@@ -93,9 +93,13 @@ class _PastValuesSectionState extends State<PastValuesSection> {
     final usdRate = controller.rates.usd ?? 0;
     final currentPrice = controller.rates.forCurrency(widget.currency) ?? 0;
     final usdToCurrency = usdRate > 0 ? currentPrice / usdRate : 1.0;
+    final liveUsdToCurrency = usdRate > 0 && currentPrice > 0
+        ? usdToCurrency
+        : null;
     final history = controller.convertedAllHistory(
       currency: widget.currency,
       usdToCurrencyFallback: usdToCurrency,
+      liveUsdToCurrency: liveUsdToCurrency,
     );
 
     if (history.length < 2) return const SizedBox.shrink();

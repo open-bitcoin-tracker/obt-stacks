@@ -165,37 +165,45 @@ class LivePriceController extends ChangeNotifier with WidgetsBindingObserver {
     required List<HistoryPoint> series,
     required Currency currency,
     required double usdToCurrencyFallback,
+    double? liveUsdToCurrency,
   }) => _chartProjector.convertedSeries(
     series: series,
     currency: currency,
     usdToCurrencyFallback: usdToCurrencyFallback,
+    liveUsdToCurrency: liveUsdToCurrency,
   );
   List<PricePoint> convertedAllHistory({
     required Currency currency,
     required double usdToCurrencyFallback,
+    double? liveUsdToCurrency,
   }) => _chartProjector.convertedAllHistory(
     currency: currency,
     usdToCurrencyFallback: usdToCurrencyFallback,
+    liveUsdToCurrency: liveUsdToCurrency,
   );
   List<PricePoint> convertedSeriesWithLive({
     required List<HistoryPoint> series,
     required Currency currency,
     required double usdToCurrencyFallback,
     required double livePrice,
+    double? liveUsdToCurrency,
   }) => _chartProjector.convertedSeriesWithLive(
     series: series,
     currency: currency,
     usdToCurrencyFallback: usdToCurrencyFallback,
     livePrice: livePrice,
+    liveUsdToCurrency: liveUsdToCurrency,
   );
   List<PricePoint> convertedAllHistoryWithLive({
     required Currency currency,
     required double usdToCurrencyFallback,
     required double livePrice,
+    double? liveUsdToCurrency,
   }) => _chartProjector.convertedAllHistoryWithLive(
     currency: currency,
     usdToCurrencyFallback: usdToCurrencyFallback,
     livePrice: livePrice,
+    liveUsdToCurrency: liveUsdToCurrency,
   );
 
   void start() {

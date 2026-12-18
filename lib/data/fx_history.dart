@@ -45,6 +45,13 @@ class FxHistory {
     }
     return rates[lo];
   }
+
+  /// The last day [c] has a rate for, or null without any. [Currency.usd]
+  /// needs none, so it has none.
+  int? lastDayMs(Currency c) {
+    final days = _days[c];
+    return days == null || days.isEmpty ? null : days.last;
+  }
 }
 
 Future<FxHistory> loadBundledFxHistory() async {

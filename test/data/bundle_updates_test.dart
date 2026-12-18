@@ -218,6 +218,68 @@ void main() {
     },
   );
 
+  test(
+    'past the FX table, conversions move to the live ratio and end on it',
+    () async {
+      const header = 'date,EUR,GBP,AUD,CAD,CHF,JPY\n';
+      await useAssets({
+        'assets/fx_history.csv':
+            '${header}2026-05-14,0.8,0.7,1.4,1.3,0.75,150\n',
+      });
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final lastDay = day('2026-05-14');
+      final halfway = lastDay + (now - lastDay) ~/ 2;
+      final projector = ChartSeriesProjector()
+        ..fxHistory = await loadBundledFxHistory();
+      final series = [
+        point('2026-05-14', 100),
+        HistoryPoint(halfway, 100),
+        HistoryPoint(now, 100),
+      ];
+      final converted = projector.convertedSeries(
+        series: series,
+        currency: Currency.gbp,
+        usdToCurrencyFallback: 0.9,
+        liveUsdToCurrency: 0.9,
+      );
+      expect(converted[0].price, closeTo(70, 1e-9));
+      expect(converted[1].price, closeTo(80, 0.01));
+      expect(converted[2].price, closeTo(90, 0.01));
+
+      // Tick-sized moves keep the same list; a real move redoes it.
+      final nudged = projector.convertedSeries(
+        series: series,
+        currency: Currency.gbp,
+        usdToCurrencyFallback: 0.9001,
+        liveUsdToCurrency: 0.9001,
+      );
+      expect(nudged, same(converted));
+      final moved = projector.convertedSeries(
+        series: series,
+        currency: Currency.gbp,
+        usdToCurrencyFallback: 0.95,
+        liveUsdToCurrency: 0.95,
+      );
+      expect(moved, isNot(same(converted)));
+      expect(moved.last.price, closeTo(95, 0.01));
+
+      // Without a live ratio, and in USD, the table's rates stand.
+      final withoutLive = projector.convertedSeries(
+        series: series,
+        currency: Currency.gbp,
+        usdToCurrencyFallback: 0.95,
+      );
+      expect(withoutLive.map((p) => p.price), [70, 70, 70]);
+      final usd = projector.convertedSeries(
+        series: series,
+        currency: Currency.usd,
+        usdToCurrencyFallback: 1,
+        liveUsdToCurrency: 1,
+      );
+      expect(usd.map((p) => p.price), [100, 100, 100]);
+    },
+  );
+
   test('shipped bundles cover every BTC day with valid FX rates', () async {
     final btc = await loadBundledHistory();
     final fx = await loadBundledFxHistory();
