@@ -258,6 +258,18 @@
   "@aboutPrivacyPolicy": {
     "description": "Link label on the About screen that opens the app's public privacy policy page in the browser."
   },
+  "aboutSectionUpdates": "Updates",
+  "@aboutSectionUpdates": {
+    "description": "Section header on the About screen above the links to where new versions of the app are published."
+  },
+  "aboutLatestRelease": "Latest release",
+  "@aboutLatestRelease": {
+    "description": "Link label on the About screen that opens the page of the app's newest release on GitHub, where the APK can be downloaded."
+  },
+  "aboutAppStore": "App store",
+  "@aboutAppStore": {
+    "description": "Link label on the About screen that opens the app's page on Zapstore, an app store, in the browser."
+  },
   "aboutSourceCode": "Source code",
   "@aboutSourceCode": {
     "description": "Link label on the About screen that opens the project's GitHub repository in the browser."

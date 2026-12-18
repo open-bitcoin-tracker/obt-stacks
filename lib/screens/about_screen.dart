@@ -16,6 +16,10 @@ const String _kWebsiteUrl = 'https://openbitcointracker.com';
 const String _kPrivacyPolicyUrl = 'https://openbitcointracker.com/privacy/';
 const String _kSourceCodeUrl =
     'https://github.com/open-bitcoin-tracker/open-bitcoin-tracker';
+const String _kLatestReleaseUrl =
+    'https://github.com/open-bitcoin-tracker/open-bitcoin-tracker/releases/latest';
+const String _kZapstoreUrl =
+    'https://zapstore.dev/apps/com.openbitcointracker.app';
 const String _kKrakenUrl = 'https://www.kraken.com';
 const String _kCoinMetricsUrl = 'https://coinmetrics.io';
 const String _kEcbUrl =
@@ -197,6 +201,25 @@ class _AboutScreenState extends State<AboutScreen> {
                   label: l10n.aboutSourceCode,
                   value: 'github.com',
                   url: _kSourceCodeUrl,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            // Plain links: the app never looks for new versions on its own.
+            _SectionHeader(label: l10n.aboutSectionUpdates),
+            SettingsGroup(
+              children: [
+                _externalLinkTile(
+                  context,
+                  label: l10n.aboutLatestRelease,
+                  value: 'GitHub',
+                  url: _kLatestReleaseUrl,
+                ),
+                _externalLinkTile(
+                  context,
+                  label: l10n.aboutAppStore,
+                  value: 'Zapstore',
+                  url: _kZapstoreUrl,
                 ),
               ],
             ),
