@@ -1,0 +1,4 @@
+- The price chart ends on the live price, without a jump at its right edge, in every currency.
+- The range's start price is left out when a high or low sits right next to it.
+- The lowest price on the chart stays clear of the range's change.
+- The About screen links to the latest release and to Zapstore.
