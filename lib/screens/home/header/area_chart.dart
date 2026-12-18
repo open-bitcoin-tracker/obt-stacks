@@ -96,8 +96,10 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
   static const Duration _highLowFade = Duration(milliseconds: 250);
 
   // Pixels kept free under the range's low for its label, which the plot
-  // would otherwise clip: the dot, the gap and one line of text.
-  static const double _lowLabelRoom = 24;
+  // would otherwise clip: the dot, the gap and one line of text, lifted clear
+  // of the range's change, which rises about 15px above its pill into the
+  // chart's bottom, with the 8px it keeps from the pill.
+  static const double _lowLabelRoom = 44;
 
   // The plot height from the last layout, used to reserve [_lowLabelRoom].
   double? _plotHeight;
@@ -732,8 +734,9 @@ class _ChartLabels {
 // over or under it and kept at least 8px inside either edge of the plot. The
 // high reads above and the low below. The start reads on the side the curve
 // leaves free just after it, switching sides rather than running into another
-// label; when it sits level with the labelled high or low, that label already
-// reads about the same, so the start keeps only its dot. Matches the website.
+// label; when it sits level with, or right next to, the labelled high or low,
+// that label already reads about the same, so the start keeps only its dot.
+// Matches the website.
 class _LabelsPainter extends CustomPainter {
   const _LabelsPainter({
     required this.labels,
@@ -754,6 +757,10 @@ class _LabelsPainter extends CustomPainter {
   static const double _startLookAhead = 72;
   // Vertical pixels within which the start counts as level with an extreme.
   static const double _startClearance = 16;
+  // Vertical pixels within which an extreme less than [_startLookAhead] away
+  // sideways counts as next to the start: two prices so close would read as
+  // one price shown twice.
+  static const double _startNearby = 56;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -803,13 +810,14 @@ class _LabelsPainter extends CustomPainter {
 
     final origin = toPixel(start);
     canvas.drawCircle(origin, _dotRadius, dot);
-    final level = [high, low].any(
-      (index) =>
-          index != null &&
-          index != start &&
-          (toPixel(index).dy - origin.dy).abs() < _startClearance,
-    );
-    if (level) return;
+    final near = [high, low].any((index) {
+      if (index == null || index == start) return false;
+      final point = toPixel(index);
+      final dy = (point.dy - origin.dy).abs();
+      return dy < _startClearance ||
+          (dy < _startNearby && (point.dx - origin.dx).abs() < _startLookAhead);
+    });
+    if (near) return;
     var rise = 0.0;
     for (var i = start + 1; i < spots.length; i++) {
       final point = toPixel(i);
