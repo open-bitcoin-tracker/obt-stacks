@@ -80,13 +80,14 @@ class MarketHistoryRepository extends ChangeNotifier {
   }
 
   Future<void> _fetchAllHistory() async {
-    var base = const <HistoryPoint>[];
+    var cached = const <HistoryPoint>[];
     try {
-      base = await _cache.load();
+      cached = await _cache.load();
     } on Object catch (error) {
       if (kDebugMode) debugPrint('History cache unavailable: $error');
     }
     if (_disposed) return;
+    var base = cached;
     // A new release can extend or correct the bundle even when an older
     // installation already has a cache. Bundled dates take precedence; retain
     // cached days beyond the bundle and inside any gaps. Fresh Kraken data
@@ -116,9 +117,9 @@ class MarketHistoryRepository extends ChangeNotifier {
       lastHistoryFetchedAt = _now();
       notifyListeners();
     }
-    // Persist bundle repairs even offline; a failed optional write must not
-    // discard usable in-memory history.
-    if (_allHistory.isNotEmpty) {
+    // Persist bundle repairs and fresh points, skipping redundant writes with
+    // flush: true when nothing changed since load.
+    if (_allHistory.isNotEmpty && !_historyEquals(_allHistory, cached)) {
       try {
         await _cache.save(_allHistory);
       } on Object catch (error) {
@@ -127,17 +128,39 @@ class MarketHistoryRepository extends ChangeNotifier {
     }
   }
 
+  static bool _historyEquals(List<HistoryPoint> a, List<HistoryPoint> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].timeMs != b[i].timeMs || a[i].priceUsd != b[i].priceUsd) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   static List<HistoryPoint> _mergeByDay(
     List<HistoryPoint> base,
     List<HistoryPoint> incoming,
   ) {
     const dayMs = 86400000;
     final byDay = <int, double>{};
-    for (final p in [...base, ...incoming]) {
+    for (final p in base) {
       if (!p.priceUsd.isFinite || p.priceUsd <= 0) continue;
       byDay[(p.timeMs ~/ dayMs) * dayMs] = p.priceUsd;
     }
-    final keys = byDay.keys.toList()..sort();
+    for (final p in incoming) {
+      if (!p.priceUsd.isFinite || p.priceUsd <= 0) continue;
+      byDay[(p.timeMs ~/ dayMs) * dayMs] = p.priceUsd;
+    }
+    final keys = byDay.keys.toList();
+    var sorted = true;
+    for (var i = 1; i < keys.length; i++) {
+      if (keys[i] < keys[i - 1]) {
+        sorted = false;
+        break;
+      }
+    }
+    if (!sorted) keys.sort();
     return [for (final k in keys) HistoryPoint(k, byDay[k]!)];
   }
 

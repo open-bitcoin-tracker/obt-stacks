@@ -36,7 +36,7 @@ class LivePriceController extends ChangeNotifier with WidgetsBindingObserver {
     // Mirror the cadence setting into the throttle policy without recreating
     // the controller: it outlives any individual settings change. Subscribed
     // here and released in dispose() so the listener never outlives us.
-    _app?.addListener(_syncCadenceFromApp);
+    _app?.addListener(_syncFromApp);
   }
 
   final KrakenStreamService _stream;
@@ -44,8 +44,11 @@ class LivePriceController extends ChangeNotifier with WidgetsBindingObserver {
   final BtcRatesCache _cache;
   final AppStateNotifier? _app;
 
-  void _syncCadenceFromApp() {
+  void _syncFromApp() {
     cadence = _app!.livePriceCadence;
+    if (_app.currency != Currency.usd && _history.fxHistory == null) {
+      unawaited(_history.loadFxHistory());
+    }
   }
 
   BtcRates _rates;
@@ -166,21 +169,33 @@ class LivePriceController extends ChangeNotifier with WidgetsBindingObserver {
     required Currency currency,
     required double usdToCurrencyFallback,
     double? liveUsdToCurrency,
-  }) => _chartProjector.convertedSeries(
-    series: series,
-    currency: currency,
-    usdToCurrencyFallback: usdToCurrencyFallback,
-    liveUsdToCurrency: liveUsdToCurrency,
-  );
+  }) {
+    if (currency != Currency.usd && _history.fxHistory == null) {
+      unawaited(_history.loadFxHistory());
+    }
+    return _chartProjector.convertedSeries(
+      series: series,
+      currency: currency,
+      usdToCurrencyFallback: usdToCurrencyFallback,
+      liveUsdToCurrency: liveUsdToCurrency,
+    );
+  }
+
   List<PricePoint> convertedAllHistory({
     required Currency currency,
     required double usdToCurrencyFallback,
     double? liveUsdToCurrency,
-  }) => _chartProjector.convertedAllHistory(
-    currency: currency,
-    usdToCurrencyFallback: usdToCurrencyFallback,
-    liveUsdToCurrency: liveUsdToCurrency,
-  );
+  }) {
+    if (currency != Currency.usd && _history.fxHistory == null) {
+      unawaited(_history.loadFxHistory());
+    }
+    return _chartProjector.convertedAllHistory(
+      currency: currency,
+      usdToCurrencyFallback: usdToCurrencyFallback,
+      liveUsdToCurrency: liveUsdToCurrency,
+    );
+  }
+
   List<PricePoint> convertedSeriesWithLive({
     required List<HistoryPoint> series,
     required Currency currency,
@@ -211,7 +226,9 @@ class LivePriceController extends ChangeNotifier with WidgetsBindingObserver {
     _streamSub ??= _stream.ticks.listen(_applyTick);
     _stream.start();
     unawaited(refreshHistory());
-    unawaited(_history.loadFxHistory());
+    if (_app == null || _app.currency != Currency.usd) {
+      unawaited(_history.loadFxHistory());
+    }
   }
 
   Future<void> refreshHistory() => _history.refreshHistory();
@@ -411,7 +428,7 @@ class LivePriceController extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _flushRatesCache();
     _disposed = true;
-    _app?.removeListener(_syncCadenceFromApp);
+    _app?.removeListener(_syncFromApp);
     _throttler.dispose();
     _intradayAutoRefreshTimer?.cancel();
     _intradayAutoRefreshTimer = null;

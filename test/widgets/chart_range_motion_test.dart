@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_bitcoin_tracker/api/api.dart';
@@ -65,16 +64,15 @@ Future<void> showChart(
   ),
 );
 
-LineChartData frame(WidgetTester tester) =>
-    tester.widget<LineChart>(find.byType(LineChart)).data;
-List<double> camera(LineChartData chart) => [
-  chart.minX,
-  chart.maxX,
-  chart.minY,
-  chart.maxY,
+AreaChartPlot frame(WidgetTester tester) =>
+    tester.widget<AreaChartPlot>(find.byType(AreaChartPlot));
+List<double> camera(AreaChartPlot chart) => [
+  chart.camera.start,
+  chart.camera.end,
+  chart.camera.bottom,
+  chart.camera.top,
 ];
-List<double> times(LineChartData chart) =>
-    chart.lineBarsData.single.spots.map((s) => s.x).toList();
+List<double> times(AreaChartPlot chart) => chart.spots.map((s) => s.x).toList();
 double opacity(WidgetTester tester) =>
     tester.widget<Opacity>(find.byType(Opacity)).opacity;
 
@@ -94,27 +92,30 @@ void main() {
       await showChart(tester, logScale: logarithmic);
       expect(camera(frame(tester)), camera(original));
       expect(times(frame(tester)), [0, 1000, 1500, 1800, 2200, 2600, 3000]);
-      final held = frame(tester).lineBarsData.single.spots.skip(2).toList();
-      expect(held, original.lineBarsData.single.spots);
+      final held = frame(tester).spots.skip(2).toList();
+      expect(held, original.spots);
       expect(opacity(tester), 1);
       await tester.pump(const Duration(milliseconds: 150));
       final t = Curves.easeInOutCubic.transform(1 / 3);
-      expect(frame(tester).minX, closeTo(1500 * (1 - t), 1e-7));
+      expect(frame(tester).camera.start, closeTo(1500 * (1 - t), 1e-7));
       final low = logarithmic ? 0.0 : 1.0;
       final high = logarithmic ? math.log(120) / math.ln10 : 120.0;
       final bottom = low - (high - low) * .05;
       final top = high + (high - low) * .05;
       expect(
-        frame(tester).minY,
-        closeTo(original.minY + (bottom - original.minY) * t, 1e-7),
+        frame(tester).camera.bottom,
+        closeTo(
+          original.camera.bottom + (bottom - original.camera.bottom) * t,
+          1e-7,
+        ),
       );
       expect(
-        frame(tester).maxY,
-        closeTo(original.maxY + (top - original.maxY) * t, 1e-7),
+        frame(tester).camera.top,
+        closeTo(original.camera.top + (top - original.camera.top) * t, 1e-7),
       );
       await tester.pump(const Duration(milliseconds: 300));
       expect(times(frame(tester)), daily.map((p) => p.t.toDouble()).toList());
-      expect(frame(tester).minX, 0);
+      expect(frame(tester).camera.start, 0);
       expect(opacity(tester), 1);
     });
   }
@@ -156,8 +157,8 @@ void main() {
     expect(times(frame(tester)), [0, 1000, 2000, 3000, 3500]);
     await tester.pump(const Duration(milliseconds: 450));
     expect(times(frame(tester)), [500, 1700, 2500, 3500]);
-    expect(frame(tester).minX, 500);
-    expect(frame(tester).maxX, 3500);
+    expect(frame(tester).camera.start, 500);
+    expect(frame(tester).camera.end, 3500);
   });
 
   testWidgets(
@@ -185,8 +186,8 @@ void main() {
     final updated = [...fine.take(4), const PricePoint(3100, 104)];
     await showChart(tester, data: updated, range: 'day', series: 15);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(frame(tester).minX, 1500);
-    expect(frame(tester).maxX, 3100);
+    expect(frame(tester).camera.start, 1500);
+    expect(frame(tester).camera.end, 3100);
     expect(times(frame(tester)), [1500, 1800, 2200, 2600, 3100]);
     await showChart(
       tester,
@@ -196,8 +197,11 @@ void main() {
       start: 1600,
       end: 3200,
     );
-    expect(frame(tester).minX, 1600); // No transition on ordinary rebuilds.
-    expect(frame(tester).maxX, 3200);
+    expect(
+      frame(tester).camera.start,
+      1600,
+    ); // No transition on ordinary rebuilds.
+    expect(frame(tester).camera.end, 3200);
   });
 
   testWidgets(
@@ -234,7 +238,7 @@ void main() {
     expect(opacity(tester), closeTo(.5, 1e-7));
     await tester.pump(const Duration(milliseconds: 75));
     expect(opacity(tester), 0);
-    expect(frame(tester).lineBarsData.single.spots.first.y, 0);
+    expect(frame(tester).spots.first.y, 0);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 75));
     expect(opacity(tester), closeTo(.5, 1e-7));
@@ -254,7 +258,7 @@ void main() {
       expect(opacity(tester), before);
       await tester.pumpAndSettle();
       expect(opacity(tester), 1);
-      expect(frame(tester).lineBarsData.single.spots.first.y, 98);
+      expect(frame(tester).spots.first.y, 98);
       expect(times(frame(tester)), [1500, 1800, 2200, 2600, 3000]);
     },
   );
@@ -272,14 +276,11 @@ void main() {
       series: 15,
       reducedMotion: true,
     );
-    expect(frame(tester).minX, 1500);
+    expect(frame(tester).camera.start, 1500);
     expect(times(frame(tester)), [1500, 1800, 2200, 2600, 3000]);
     await showChart(tester, logScale: true, reducedMotion: true);
     expect(opacity(tester), 1);
-    expect(
-      frame(tester).lineBarsData.single.spots[1].y,
-      closeTo(math.log(120) / math.ln10, 1e-7),
-    );
+    expect(frame(tester).spots[1].y, closeTo(math.log(120) / math.ln10, 1e-7));
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
@@ -304,7 +305,7 @@ void main() {
       gesture = await tester.startGesture(position);
       await tester.pump();
       expect(selections.last, isNull);
-      expect(frame(tester).lineBarsData.single.showingIndicators, isEmpty);
+      expect(frame(tester).selectedIndex, isNull);
       await gesture.up();
       await tester.pump(const Duration(milliseconds: 450));
       gesture = await tester.startGesture(position);

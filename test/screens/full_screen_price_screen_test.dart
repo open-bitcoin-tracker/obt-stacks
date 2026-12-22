@@ -9,8 +9,6 @@ import 'package:open_bitcoin_tracker/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,9 +24,10 @@ Future<Widget> _wrap({
   app.setDarkVariant(darkVariant);
   app.setTheme(theme);
 
-  final noopHttp = MockClient((_) async => http.Response('', 500));
   final stream = KrakenStreamService();
-  final ohlc = KrakenOhlcClient(httpClient: noopHttp);
+  final ohlc = KrakenOhlcClient(
+    httpGet: (_) async => (statusCode: 500, body: ''),
+  );
   final cache = BtcRatesCache(prefs);
   final historyCache = BtcHistoryCache(
     directory: Directory.systemTemp.createTempSync('bt_test_'),

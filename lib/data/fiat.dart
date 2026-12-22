@@ -26,18 +26,35 @@ const Map<Currency, String> currencySymbols = {
   Currency.chf: 'CHF ',
 };
 
+final Map<String?, bool> _symbolAfterCache = {};
+final Map<String?, String> _decimalSepCache = {};
+final Map<String?, NumberFormat> _decimalFormatCache = {};
+final Map<String?, NumberFormat> _oneDecimalFormatCache = {};
+
+final RegExp _trailingZerosRe = RegExp(r'0+$');
+final RegExp _trailingDotRe = RegExp(r'\.$');
+final RegExp _trailingDotZerosRe = RegExp(r'\.?0+$');
+
+T _memoLocale<T>(Map<String?, T> cache, T Function(String? locale) compute) {
+  final locale = Intl.defaultLocale;
+  final existing = cache[locale];
+  if (existing != null) return existing;
+  if (cache.length >= 16) cache.clear();
+  return cache[locale] = compute(locale);
+}
+
 /// True when the active locale places the currency symbol after the number
 /// (e.g. Spanish: "78.276 $") rather than before (e.g. English: "$78,276").
 /// Asks NumberFormat.currency directly so intl owns the placement rule.
-bool get symbolAfterAmount {
+bool get symbolAfterAmount => _memoLocale(_symbolAfterCache, (locale) {
   const sentinel = '¤'; // generic currency sign used as a probe
   final sample = NumberFormat.currency(
-    locale: Intl.defaultLocale,
+    locale: locale,
     symbol: sentinel,
     decimalDigits: 0,
   ).format(1);
   return !sample.startsWith(sentinel);
-}
+});
 
 class FiatFormat {
   const FiatFormat({required this.symbol, required this.amount});
@@ -52,16 +69,21 @@ class FiatFormat {
 }
 
 /// The decimal separator character for the active locale (e.g. ',' in Spanish, '.' in English).
-String get localeDecimalSeparator {
-  final sample = NumberFormat.decimalPattern(Intl.defaultLocale).format(1.1);
+String get localeDecimalSeparator => _memoLocale(_decimalSepCache, (locale) {
+  final sample = NumberFormat.decimalPattern(locale).format(1.1);
   return sample.contains(',') ? ',' : '.';
-}
+});
 
 // Kept for callers (e.g. sats counts) that want grouped digits in whatever
 // locale is currently active. `Intl.defaultLocale` is synced from
 // AppStateNotifier.language at app boot, so this picks up the user's choice.
 NumberFormat get intFormatter =>
-    NumberFormat.decimalPattern(Intl.defaultLocale);
+    _memoLocale(_decimalFormatCache, NumberFormat.decimalPattern);
+
+NumberFormat get _oneDecimalFormatter => _memoLocale(
+  _oneDecimalFormatCache,
+  (locale) => NumberFormat('#,##0.0', locale),
+);
 
 FiatFormat formatFiat(
   double value,
@@ -69,8 +91,7 @@ FiatFormat formatFiat(
   bool decimalsUnder10 = false,
 }) {
   final symbol = currencySymbols[currency] ?? r'$';
-  final locale = Intl.defaultLocale;
-  final whole = NumberFormat.decimalPattern(locale);
+  final whole = intFormatter;
   if (!decimalsUnder10) {
     return FiatFormat(symbol: symbol, amount: whole.format(value.round()));
   }
@@ -79,7 +100,7 @@ FiatFormat formatFiat(
   if (abs >= 10) {
     amount = whole.format(value.round());
   } else if (abs >= 1 || abs == 0) {
-    amount = NumberFormat('#,##0.0', locale).format(value);
+    amount = _oneDecimalFormatter.format(value);
   } else {
     amount = _formatSmallFiat(value);
   }
@@ -94,8 +115,8 @@ String _formatSmallFiat(double value) {
   final decimals = math.min(10, math.max(2, magnitude + 1));
   var s = value.toStringAsFixed(decimals);
   if (s.contains('.')) {
-    s = s.replaceFirst(RegExp(r'0+$'), '');
-    s = s.replaceFirst(RegExp(r'\.$'), '');
+    s = s.replaceFirst(_trailingZerosRe, '');
+    s = s.replaceFirst(_trailingDotRe, '');
   }
   return s;
 }
@@ -148,7 +169,7 @@ String clampDerivedFiatRaw(double value) {
   if (value == 0) return '';
   if (value.abs() >= 1) return value.toStringAsFixed(2);
   final s = value.toStringAsFixed(kFiatMaxDecimals);
-  return s.contains('.') ? s.replaceAll(RegExp(r'\.?0+$'), '') : s;
+  return s.contains('.') ? s.replaceAll(_trailingDotZerosRe, '') : s;
 }
 
 /// Renders a derived fiat double for display in the active locale, applying
@@ -166,9 +187,7 @@ String formatBtcAmount(
 }) {
   if (hidden) return '**** **** ****';
   final amount = switch (mode) {
-    BtcDisplayMode.sats => NumberFormat.decimalPattern(
-      Intl.defaultLocale,
-    ).format(sats),
+    BtcDisplayMode.sats => intFormatter.format(sats),
     BtcDisplayMode.btc => _formatBtcFromSats(sats),
   };
   final gap = tight ? '' : ' ';
@@ -182,12 +201,10 @@ String _formatBtcFromSats(int sats) {
   if (sats == 0) return '0';
   final whole = sats ~/ Sats.perBtc;
   final fraction = sats.remainder(Sats.perBtc).abs();
-  final wholeStr = NumberFormat.decimalPattern(
-    Intl.defaultLocale,
-  ).format(whole);
+  final wholeStr = intFormatter.format(whole);
   if (fraction == 0) return wholeStr;
   var fracStr = fraction.toString().padLeft(8, '0');
-  fracStr = fracStr.replaceFirst(RegExp(r'0+$'), '');
+  fracStr = fracStr.replaceFirst(_trailingZerosRe, '');
   // Negative sub-BTC amounts (e.g. -50000 sats) lose their sign when split via
   // integer truncation — `whole` is 0, so prefix the minus manually.
   final sign = sats < 0 && whole == 0 ? '-' : '';

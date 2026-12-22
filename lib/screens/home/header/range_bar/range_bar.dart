@@ -141,6 +141,7 @@ class _RangeBarState extends State<RangeBar> with TickerProviderStateMixin {
   // (not just the selected one) so a drag can map the finger position to a slot
   // and snap to it.
   List<Rect> _chipRects = const [];
+  Object? _lastLayoutSignature;
 
   // Per-slot width of just the label text (no chip padding), supplied by the
   // build. Used to highlight a hovered slot only once the dragged pill's center
@@ -485,7 +486,19 @@ class _RangeBarState extends State<RangeBar> with TickerProviderStateMixin {
     bool slotSelected(int index) => index == highlightIndex;
     // Combined vertical offset for the selected chip's content (label).
     // Real nudge wins; idle hint bob fills in when actively running.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measureChips());
+    final layoutSignature = (
+      daysOverflowSlot,
+      weeksOverflowSlot,
+      monthsOverflowSlot,
+      overflowSlot,
+      textScaler,
+      isLandscape,
+      Localizations.localeOf(context),
+    );
+    if (_chipRects.isEmpty || _lastLayoutSignature != layoutSignature) {
+      _lastLayoutSignature = layoutSignature;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measureChips());
+    }
     return RangeBarTrack(
       horizontalPadding: horizontalPadding,
       chipHeight: chipHeight,

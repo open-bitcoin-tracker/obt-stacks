@@ -83,15 +83,33 @@ class PastValuesSection extends StatefulWidget {
 const int _kDefaultRows = 6;
 
 class _PastValuesSectionState extends State<PastValuesSection> {
+  static final Map<String, DateFormat> _dateFormats = {};
   bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
-    final controller = context.watch<LivePriceController>();
-    final usdRate = controller.rates.usd ?? 0;
-    final currentPrice = controller.rates.forCurrency(widget.currency) ?? 0;
+    // Select only history & FX availability so live price ticks never rebuild
+    // the past-value table.
+    context.select<LivePriceController, List<HistoryPoint>>(
+      (c) => c.allHistory,
+    );
+    final hasFx = context.select<LivePriceController, bool>(
+      (c) => c.fxHistory != null,
+    );
+    final controller = context.read<LivePriceController>();
+    final needsLiveFallback = !hasFx && widget.currency != Currency.usd;
+    final usdRate = needsLiveFallback
+        ? (context.select<LivePriceController, double?>((c) => c.rates.usd) ??
+              0)
+        : (controller.rates.usd ?? 0);
+    final currentPrice = needsLiveFallback
+        ? (context.select<LivePriceController, double?>(
+                (c) => c.rates.forCurrency(widget.currency),
+              ) ??
+              0)
+        : (controller.rates.forCurrency(widget.currency) ?? 0);
     final usdToCurrency = usdRate > 0 ? currentPrice / usdRate : 1.0;
     final liveUsdToCurrency = usdRate > 0 && currentPrice > 0
         ? usdToCurrency
@@ -106,7 +124,7 @@ class _PastValuesSectionState extends State<PastValuesSection> {
 
     final now = DateTime.now();
     final locale = Localizations.localeOf(context).toString();
-    final dateFmt = DateFormat.yMMMd(locale);
+    final dateFmt = _dateFormats[locale] ??= DateFormat.yMMMd(locale);
 
     final allRows = <_PastRow>[];
     for (var y = 1; now.year - y >= 2009; y++) {

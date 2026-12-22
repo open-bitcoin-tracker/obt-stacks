@@ -1,12 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_enums.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../services/app_haptics.dart';
+import '../services/platform_device.dart';
 import '../state/state.dart';
 import '../theme/theme.dart';
 import '../widgets/scroll_hairline.dart';
@@ -41,8 +40,8 @@ class _AboutScreenState extends State<AboutScreen> {
   @override
   void initState() {
     super.initState();
-    PackageInfo.fromPlatform().then((info) {
-      if (mounted) setState(() => _appVersion = info.version);
+    PlatformDevice.getAppVersion().then((version) {
+      if (mounted) setState(() => _appVersion = version);
     });
   }
 
@@ -324,7 +323,7 @@ Widget _externalLinkTile(
     value: value,
     trailingIcon: Icons.open_in_new,
     onTap: () async {
-      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      await PlatformDevice.openExternalUrl(url);
     },
   );
 }

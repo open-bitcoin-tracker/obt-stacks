@@ -45,6 +45,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Keep only the shipped UI locales to drop unused AndroidX strings.
+        resourceConfigurations += listOf("en", "es", "pt", "ru", "tr", "vi", "ja", "fr", "de", "it")
     }
 
     signingConfigs {
@@ -68,19 +70,49 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
-            // Ship only ARM ABIs in release. x86_64 in an Android bundle targets
-            // emulators and a handful of Intel-based Android devices — not Linux
-            // desktops (those use a separate Flutter desktop build). Scoped to
-            // `release` only so debug runs on x86_64 emulators still work.
-            // This filter only covers plugin .so files; the Flutter engine
-            // itself is gated by the build CLI flag, so the upload command is:
-            //   flutter build appbundle --release \
-            //     --target-platform android-arm,android-arm64
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Ship only the requested ARM ABIs in release. x86_64 in an Android
+            // bundle targets emulators and a handful of Intel-based Android
+            // devices. Scoped to `release` only so debug runs on x86_64
+            // emulators still work. Respect Flutter's `-Ptarget-platform`
+            // property so arm64-only builds do not bundle armeabi-v7a plugin .so files.
+            val requestedPlatforms = (project.findProperty("target-platform") as String?)
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            val releaseAbis = if (requestedPlatforms.isNotEmpty()) {
+                requestedPlatforms.mapNotNull {
+                    when (it) {
+                        "android-arm" -> "armeabi-v7a"
+                        "android-arm64" -> "arm64-v8a"
+                        else -> null
+                    }
+                }.ifEmpty { listOf("armeabi-v7a", "arm64-v8a") }
+            } else {
+                listOf("armeabi-v7a", "arm64-v8a")
+            }
             ndk {
                 // Replace Flutter defaults, which also include x86_64.
                 abiFilters.clear()
-                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+                abiFilters += releaseAbis
             }
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += listOf(
+                "META-INF/androidx/**",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "kotlin/**/*.kotlin_builtins",
+            )
         }
     }
 }

@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'package:open_bitcoin_tracker/api/api.dart';
 import 'package:open_bitcoin_tracker/data/data.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 Map<String, dynamic> _payload(List<List<dynamic>> rows, {int last = 0}) => {
   'error': const [],
@@ -17,33 +15,31 @@ void main() {
       'parses time/close (string-encoded) and converts seconds to ms',
       () async {
         final client = KrakenOhlcClient(
-          httpClient: MockClient(
-            (_) async => http.Response(
-              jsonEncode(
-                _payload([
-                  [
-                    1700000000,
-                    '39000.0',
-                    '40500.0',
-                    '38800.0',
-                    '40000.0',
-                    '0',
-                    '0',
-                    0,
-                  ],
-                  [
-                    1700086400,
-                    '40000.0',
-                    '41200.0',
-                    '39900.0',
-                    '41000.0',
-                    '0',
-                    '0',
-                    0,
-                  ],
-                ]),
-              ),
-              200,
+          httpGet: (_) async => (
+            statusCode: 200,
+            body: jsonEncode(
+              _payload([
+                [
+                  1700000000,
+                  '39000.0',
+                  '40500.0',
+                  '38800.0',
+                  '40000.0',
+                  '0',
+                  '0',
+                  0,
+                ],
+                [
+                  1700086400,
+                  '40000.0',
+                  '41200.0',
+                  '39900.0',
+                  '41000.0',
+                  '0',
+                  '0',
+                  0,
+                ],
+              ]),
             ),
           ),
         );
@@ -57,15 +53,13 @@ void main() {
 
     test('skips rows with close=0', () async {
       final client = KrakenOhlcClient(
-        httpClient: MockClient(
-          (_) async => http.Response(
-            jsonEncode(
-              _payload([
-                [1, '0', '0', '0', '0', '0', '0', 0],
-                [2, '0', '0', '0', '100.0', '0', '0', 0],
-              ]),
-            ),
-            200,
+        httpGet: (_) async => (
+          statusCode: 200,
+          body: jsonEncode(
+            _payload([
+              [1, '0', '0', '0', '0', '0', '0', 0],
+              [2, '0', '0', '0', '100.0', '0', '0', 0],
+            ]),
           ),
         ),
       );
@@ -77,10 +71,10 @@ void main() {
     test('passes interval=1440 and forwards `since`', () async {
       late Uri captured;
       final client = KrakenOhlcClient(
-        httpClient: MockClient((req) async {
-          captured = req.url;
-          return http.Response(jsonEncode(_payload(const [])), 200);
-        }),
+        httpGet: (uri) async {
+          captured = uri;
+          return (statusCode: 200, body: jsonEncode(_payload(const [])));
+        },
       );
       await client.daily(sinceTs: 1700000000);
       expect(captured.path, endsWith('/0/public/OHLC'));
@@ -91,14 +85,14 @@ void main() {
 
     test('returns null on non-200', () async {
       final client = KrakenOhlcClient(
-        httpClient: MockClient((_) async => http.Response('', 503)),
+        httpGet: (_) async => (statusCode: 503, body: ''),
       );
       expect(await client.daily(), isNull);
     });
 
     test('returns null on network error', () async {
       final client = KrakenOhlcClient(
-        httpClient: MockClient((_) async => throw Exception('boom')),
+        httpGet: (_) async => throw Exception('boom'),
       );
       expect(await client.daily(), isNull);
     });
@@ -113,10 +107,10 @@ void main() {
           [1700000000 + i * 900, '0', '0', '0', '${100.0 + i}', '0', '0', 0],
       ];
       final client = KrakenOhlcClient(
-        httpClient: MockClient((req) async {
-          captured = req.url;
-          return http.Response(jsonEncode(_payload(rows)), 200);
-        }),
+        httpGet: (uri) async {
+          captured = uri;
+          return (statusCode: 200, body: jsonEncode(_payload(rows)));
+        },
       );
       final points = await client.intraday(BtcRange.d1);
       expect(captured.queryParameters['interval'], '15');
@@ -135,9 +129,8 @@ void main() {
           [1700000000 + i * 900, '0', '0', '0', '${100.0 + i}', '0', '0', 0],
       ];
       final client = KrakenOhlcClient(
-        httpClient: MockClient(
-          (_) async => http.Response(jsonEncode(_payload(rows)), 200),
-        ),
+        httpGet: (_) async =>
+            (statusCode: 200, body: jsonEncode(_payload(rows))),
       );
       final points = await client.intraday(BtcRange.d7);
       expect(points, hasLength(672));
@@ -151,10 +144,10 @@ void main() {
           [1700000000 + i * 3600, '0', '0', '0', '${200.0 + i}', '0', '0', 0],
       ];
       final client = KrakenOhlcClient(
-        httpClient: MockClient((req) async {
-          captured = req.url;
-          return http.Response(jsonEncode(_payload(rows)), 200);
-        }),
+        httpGet: (uri) async {
+          captured = uri;
+          return (statusCode: 200, body: jsonEncode(_payload(rows)));
+        },
       );
       final points = await client.intraday(BtcRange.w1);
       expect(captured.queryParameters['interval'], '60');
@@ -168,9 +161,8 @@ void main() {
           [1700000000 + i * 3600, '0', '0', '0', '${300.0 + i}', '0', '0', 0],
       ];
       final client = KrakenOhlcClient(
-        httpClient: MockClient(
-          (_) async => http.Response(jsonEncode(_payload(rows)), 200),
-        ),
+        httpGet: (_) async =>
+            (statusCode: 200, body: jsonEncode(_payload(rows))),
       );
       final points = await client.intraday(BtcRange.m1);
       expect(points, hasLength(720));
@@ -181,10 +173,10 @@ void main() {
       () async {
         var called = false;
         final client = KrakenOhlcClient(
-          httpClient: MockClient((_) async {
+          httpGet: (_) async {
             called = true;
-            return http.Response('', 200);
-          }),
+            return (statusCode: 200, body: '');
+          },
         );
         expect(() => client.intraday(BtcRange.all), throwsArgumentError);
         expect(called, isFalse);

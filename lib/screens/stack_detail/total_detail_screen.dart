@@ -37,13 +37,6 @@ class TotalDetailScreen extends StatelessWidget {
         ? app.state.totalProjectedPrice
         : null;
 
-    final liveRate =
-        context.select<LivePriceController, double?>(
-          (c) => c.rates.forCurrency(currency),
-        ) ??
-        0;
-    final value = Sats.toFiat(totalSats, liveRate);
-
     return Scaffold(
       backgroundColor: cs.surfaceContainerLow,
       appBar: AppBar(
@@ -96,7 +89,6 @@ class TotalDetailScreen extends StatelessWidget {
         children: [
           _TotalHeader(
             totalSats: totalSats,
-            value: value,
             currency: currency,
             btcDisplayMode: btcDisplayMode,
           ),
@@ -127,18 +119,22 @@ class TotalDetailScreen extends StatelessWidget {
 class _TotalHeader extends StatelessWidget {
   const _TotalHeader({
     required this.totalSats,
-    required this.value,
     required this.currency,
     required this.btcDisplayMode,
   });
 
   final int totalSats;
-  final double value;
   final Currency currency;
   final BtcDisplayMode btcDisplayMode;
 
   @override
   Widget build(BuildContext context) {
+    final liveRate =
+        context.select<LivePriceController, double?>(
+          (c) => c.rates.forCurrency(currency),
+        ) ??
+        0;
+    final value = Sats.toFiat(totalSats, liveRate);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [

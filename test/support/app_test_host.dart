@@ -3,8 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:open_bitcoin_tracker/api/api.dart';
 import 'package:open_bitcoin_tracker/data/data.dart';
 import 'package:open_bitcoin_tracker/l10n/generated/app_localizations.dart';
@@ -38,7 +36,7 @@ Future<Widget> appTestHost(Widget screen, {String initialState = '{}'}) async {
         create: (_) => LivePriceController(
           stream: KrakenStreamService(),
           ohlc: KrakenOhlcClient(
-            httpClient: MockClient((_) async => http.Response('', 503)),
+            httpGet: (_) async => (statusCode: 503, body: ''),
           ),
           cache: BtcRatesCache(prefs),
           historyCache: BtcHistoryCache(directory: directory),

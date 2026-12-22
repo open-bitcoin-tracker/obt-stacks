@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,7 +55,6 @@ void main() {
                       showChart: true,
                       currentPrice: 102,
                       hover: hover,
-                      lastFetchedAt: null,
                       range: range,
                       currency: Currency.usd,
                       selectedCurrencies: const [Currency.usd],
@@ -183,7 +181,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 450));
         expect(samples.times(samples.frame(tester)), [0, 1000, 2000, 3000]);
         expect(tester.takeException(), isNull);
-        expect(find.byType(LineChart), findsOneWidget);
+        expect(find.byType(AreaChartPlot), findsOneWidget);
       },
     );
   }

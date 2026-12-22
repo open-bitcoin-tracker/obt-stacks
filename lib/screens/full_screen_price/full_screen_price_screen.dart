@@ -4,13 +4,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
-
 import '../../data/app_enums.dart';
 import '../../data/fiat.dart';
 import '../../services/app_orientation.dart'
     show kDefaultOrientations, kLandscapeOrientations;
 import '../../services/app_haptics.dart';
+import '../../services/platform_device.dart';
 import '../../state/state.dart';
 import '../../theme/theme.dart';
 import '../../widgets/rolling_number.dart';
@@ -55,7 +54,7 @@ class _FullScreenPriceScreenState extends State<FullScreenPriceScreen> {
     _currency = widget.currency;
     SystemChrome.setPreferredOrientations(kLandscapeOrientations);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    WakelockPlus.enable();
+    PlatformDevice.setKeepScreenOn(true);
   }
 
   @override
@@ -103,7 +102,7 @@ class _FullScreenPriceScreenState extends State<FullScreenPriceScreen> {
     // mode for its orientation in didPopNext. Setting edgeToEdge here would
     // flash the system bars back on when returning to a landscape home screen.
     SystemChrome.setPreferredOrientations(kDefaultOrientations);
-    WakelockPlus.disable();
+    PlatformDevice.setKeepScreenOn(false);
     super.dispose();
   }
 

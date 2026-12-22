@@ -1,9 +1,5 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image/image.dart' as img;
 import 'package:open_bitcoin_tracker/theme/theme.dart';
 import 'package:open_bitcoin_tracker/widgets/stack_avatar.dart';
 
@@ -16,11 +12,9 @@ Future<void> _pump(WidgetTester tester, Widget child) async {
   );
 }
 
-String _tinyJpegBase64() {
-  final image = img.Image(width: 8, height: 8);
-  img.fill(image, color: img.ColorRgb8(255, 147, 26));
-  return base64Encode(Uint8List.fromList(img.encodeJpg(image)));
-}
+// 1x1 orange PNG encoded as base64 (avoids depending on `package:image`).
+const String _tinyPngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
 
 void main() {
   group('StackAvatar', () {
@@ -50,7 +44,7 @@ void main() {
     testWidgets('renders an Image when imageData is set', (tester) async {
       await _pump(
         tester,
-        StackAvatar(name: 'Cold', imageData: _tinyJpegBase64()),
+        const StackAvatar(name: 'Cold', imageData: _tinyPngBase64),
       );
       expect(find.byType(Image), findsOneWidget);
       // No initial-letter fallback when an image is present.

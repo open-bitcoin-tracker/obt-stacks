@@ -1,12 +1,15 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 
 import '../data/app_enums.dart';
 import 'api_config.dart';
 import 'price_data.dart';
 import 'ohlc_window.dart';
+
+/// Injectable HTTP GET transport returning `(statusCode, body)`.
+typedef OhlcHttpGet = Future<({int statusCode, String body})> Function(Uri uri);
 
 /// Talks to Kraken's `/0/public/OHLC` REST endpoint and returns the close
 /// price of each candle in BTC/USD. Up to 720 candles per response.
@@ -17,12 +20,13 @@ import 'ohlc_window.dart';
 /// (historically `XXBTZUSD`); we just pick the first list-valued entry under
 /// `result` so we don't have to track that.
 class KrakenOhlcClient {
-  KrakenOhlcClient({http.Client? httpClient, ApiConfig? config})
-    : _http = httpClient ?? http.Client(),
+  KrakenOhlcClient({OhlcHttpGet? httpGet, ApiConfig? config})
+    : _httpGet = httpGet,
       _config = config ?? const ApiConfig();
 
-  final http.Client _http;
+  final OhlcHttpGet? _httpGet;
   final ApiConfig _config;
+  HttpClient? _httpClient;
 
   static const String _restPair = 'XBTUSD';
 
@@ -74,7 +78,9 @@ class KrakenOhlcClient {
       'https://api.kraken.com/0/public/OHLC',
     ).replace(queryParameters: params);
     try {
-      final res = await _http.get(uri).timeout(_config.requestTimeout);
+      final res = await (_httpGet ?? _defaultGet)(
+        uri,
+      ).timeout(_config.requestTimeout);
       if (res.statusCode != 200) {
         if (kDebugMode) {
           debugPrint('Kraken OHLC returned ${res.statusCode}');
@@ -93,7 +99,19 @@ class KrakenOhlcClient {
     }
   }
 
-  void close() => _http.close();
+  Future<({int statusCode, String body})> _defaultGet(Uri uri) async {
+    final client = _httpClient ??= (HttpClient()
+      ..connectionTimeout = _config.requestTimeout);
+    final req = await client.getUrl(uri);
+    final res = await req.close();
+    final body = await utf8.decodeStream(res);
+    return (statusCode: res.statusCode, body: body);
+  }
+
+  void close() {
+    _httpClient?.close(force: true);
+    _httpClient = null;
+  }
 }
 
 List<HistoryPoint>? _parseOhlcBody((String, int?) args) {

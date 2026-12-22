@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'app_enums.dart';
+import 'btc_history.dart';
 
 /// Bundled daily USD->fiat exchange-rate history (ECB reference rates).
 ///
@@ -15,9 +16,11 @@ import 'app_enums.dart';
 class FxHistory {
   FxHistory._(this._days, this._rates);
 
-  // currency -> parallel arrays, sorted ascending by time.
-  final Map<Currency, List<int>> _days; // timeMs
-  final Map<Currency, List<double>> _rates; // usd->currency
+  // currency -> compact typed parallel arrays, sorted ascending by time.
+  // When every currency shares the same date vector (the shipped CSV case),
+  // all map entries reference the same Int64List instance.
+  final Map<Currency, Int64List> _days; // timeMs
+  final Map<Currency, Float64List> _rates; // usd->currency
 
   /// USD->[c] rate effective on or before [timeMs] (binary search).
   ///
@@ -70,23 +73,60 @@ const List<Currency> _fxColumns = [
 ];
 
 FxHistory _parseFxCsv(String raw) {
-  final days = {for (final c in _fxColumns) c: <int>[]};
-  final rates = {for (final c in _fxColumns) c: <double>[]};
+  final colCount = _fxColumns.length;
+  final dayBuffers = List.generate(colCount, (_) => <int>[]);
+  final rateBuffers = List.generate(colCount, (_) => <double>[]);
+  var allRowsComplete = true;
 
-  final lines = raw.split('\n');
-  for (final line in lines) {
-    final parts = line.trim().split(',');
-    if (parts.length < _fxColumns.length + 1) continue;
-    final date = DateTime.tryParse('${parts[0]}T00:00:00Z');
-    if (date == null) continue; // skips the header row
-    final timeMs = date.millisecondsSinceEpoch;
-    for (var i = 0; i < _fxColumns.length; i++) {
-      final rate = double.tryParse(parts[i + 1]);
-      if (rate == null || !rate.isFinite || rate <= 0) continue;
-      final c = _fxColumns[i];
-      days[c]!.add(timeMs);
-      rates[c]!.add(rate);
+  final len = raw.length;
+  var lineStart = 0;
+  while (lineStart < len) {
+    var lineEnd = raw.indexOf('\n', lineStart);
+    if (lineEnd == -1) lineEnd = len;
+    var trimmedEnd = lineEnd;
+    if (trimmedEnd > lineStart && raw.codeUnitAt(trimmedEnd - 1) == 0x0D) {
+      trimmedEnd--;
     }
+
+    final firstComma = raw.indexOf(',', lineStart);
+    if (firstComma != -1 && firstComma < trimmedEnd) {
+      final timeMs = parseUtcDateMs(raw, lineStart, firstComma);
+      if (timeMs != null) {
+        var colStart = firstComma + 1;
+        var parsedCols = 0;
+        for (var i = 0; i < colCount; i++) {
+          if (colStart > trimmedEnd) {
+            allRowsComplete = false;
+            break;
+          }
+          var colEnd = raw.indexOf(',', colStart);
+          if (colEnd == -1 || colEnd > trimmedEnd) colEnd = trimmedEnd;
+          final rate = double.tryParse(raw.substring(colStart, colEnd));
+          if (rate != null && rate.isFinite && rate > 0) {
+            dayBuffers[i].add(timeMs);
+            rateBuffers[i].add(rate);
+            parsedCols++;
+          } else {
+            allRowsComplete = false;
+          }
+          colStart = colEnd + 1;
+        }
+        if (parsedCols != colCount) allRowsComplete = false;
+      }
+    }
+    lineStart = lineEnd + 1;
   }
-  return FxHistory._(days, rates);
+
+  final daysMap = <Currency, Int64List>{};
+  final ratesMap = <Currency, Float64List>{};
+  Int64List? sharedDays;
+  if (allRowsComplete && dayBuffers.first.isNotEmpty) {
+    sharedDays = Int64List.fromList(dayBuffers.first);
+  }
+  for (var i = 0; i < colCount; i++) {
+    final c = _fxColumns[i];
+    daysMap[c] = sharedDays ?? Int64List.fromList(dayBuffers[i]);
+    ratesMap[c] = Float64List.fromList(rateBuffers[i]);
+  }
+  return FxHistory._(daysMap, ratesMap);
 }

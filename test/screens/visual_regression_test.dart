@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_bitcoin_tracker/data/app_enums.dart';
 import 'package:open_bitcoin_tracker/screens/converter/converter_screen.dart';
@@ -15,13 +14,6 @@ import '../support/test_viewport.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler(
-          'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
-          (_) async => const StandardMessageCodec().encodeMessage([null]),
-        );
-  });
   const portfolio =
       '{"stacks":[{"id":"s1","name":"Cold wallet","sats":123456789},{"id":"s2","name":"Savings","sats":50000000}],"showPortfolio":true}';
   final cases = <String, (Widget, String, Size)>{

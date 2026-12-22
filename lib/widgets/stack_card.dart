@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../data/app_enums.dart';
 import '../data/sats.dart';
 import '../data/fiat.dart';
+import '../state/state.dart';
 import '../theme/theme.dart';
 import 'stack_avatar.dart';
 
@@ -17,7 +19,8 @@ class StackCard extends StatelessWidget {
     required this.name,
     required this.sats,
     required this.currency,
-    required this.btcRate,
+    this.btcRate,
+    this.useLiveRate = false,
     required this.btcDisplayMode,
     this.isHidden = false,
     this.imageData,
@@ -32,6 +35,10 @@ class StackCard extends StatelessWidget {
   final int sats;
   final Currency currency;
   final double? btcRate;
+
+  /// When true, selects the live rate directly inside [_AmountsRow] so a price
+  /// tick never rebuilds the avatar or card chrome.
+  final bool useLiveRate;
   final BtcDisplayMode btcDisplayMode;
   final bool isHidden;
   final String? imageData;
@@ -90,6 +97,7 @@ class StackCard extends StatelessWidget {
                       sats: sats,
                       currency: currency,
                       btcRate: btcRate,
+                      useLiveRate: useLiveRate,
                       btcDisplayMode: btcDisplayMode,
                       isHidden: isHidden,
                     ),
@@ -109,6 +117,7 @@ class _AmountsRow extends StatelessWidget {
     required this.sats,
     required this.currency,
     required this.btcRate,
+    required this.useLiveRate,
     required this.btcDisplayMode,
     required this.isHidden,
   });
@@ -116,13 +125,21 @@ class _AmountsRow extends StatelessWidget {
   final int sats;
   final Currency currency;
   final double? btcRate;
+  final bool useLiveRate;
   final BtcDisplayMode btcDisplayMode;
   final bool isHidden;
 
   static const _gap = AppSpacing.sm;
+  static final Map<(String, TextStyle, TextScaler), double> _widthCache = {};
+  static const int _widthCacheCap = 64;
 
   @override
   Widget build(BuildContext context) {
+    final effectiveRate = useLiveRate
+        ? context.select<LivePriceController, double?>(
+            (c) => c.rates.forCurrency(currency),
+          )
+        : btcRate;
     final cs = Theme.of(context).colorScheme;
     final amountStyle = AppTypography.body.copyWith(
       fontSize: 16,
@@ -132,8 +149,9 @@ class _AmountsRow extends StatelessWidget {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
+    final fiatText = _fiatStr(effectiveRate);
     final btc = Text(btcStr, maxLines: 1, style: amountStyle);
-    final fiat = Text(fiatStr, maxLines: 1, style: amountStyle);
+    final fiat = Text(fiatText, maxLines: 1, style: amountStyle);
 
     // A LayoutBuilder would give us the exact slot width, but StackCard renders
     // inside intrinsic-sizing ancestors (the swipe row) that probe it for
@@ -143,7 +161,7 @@ class _AmountsRow extends StatelessWidget {
     final fitsOnOneLine =
         _width(btcStr, amountStyle, scaler) +
             _gap +
-            _width(fiatStr, amountStyle, scaler) <=
+            _width(fiatText, amountStyle, scaler) <=
         _columnWidth(context);
 
     // Side by side with the fiat value right-aligned while both fit; once a
@@ -174,16 +192,22 @@ class _AmountsRow extends StatelessWidget {
   String get btcStr =>
       formatBtcAmount(sats, hidden: isHidden, mode: btcDisplayMode);
 
-  String get fiatStr {
+  String _fiatStr(double? rate) {
     if (isHidden) {
       final symbol = currencySymbols[currency] ?? r'$';
       return symbolAfterAmount ? '**** $symbol' : '$symbol ****';
     }
-    final value = Sats.toFiat(sats, btcRate ?? 0);
+    final value = Sats.toFiat(sats, rate ?? 0);
     return formatFiat(value, currency, decimalsUnder10: true).full;
   }
 
   static double _width(String text, TextStyle style, TextScaler scaler) {
+    final key = (text, style, scaler);
+    final cached = _widthCache.remove(key);
+    if (cached != null) {
+      _widthCache[key] = cached;
+      return cached;
+    }
     final tp = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
@@ -191,6 +215,10 @@ class _AmountsRow extends StatelessWidget {
     )..layout();
     final width = tp.width;
     tp.dispose();
+    if (_widthCache.length >= _widthCacheCap) {
+      _widthCache.remove(_widthCache.keys.first);
+    }
+    _widthCache[key] = width;
     return width;
   }
 }

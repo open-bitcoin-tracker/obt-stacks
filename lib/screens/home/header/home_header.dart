@@ -108,7 +108,6 @@ class HomeHeader extends StatefulWidget {
     required this.showChart,
     required this.currentPrice,
     required this.hover,
-    required this.lastFetchedAt,
     required this.range,
     required this.currency,
     required this.selectedCurrencies,
@@ -138,7 +137,6 @@ class HomeHeader extends StatefulWidget {
   final bool showChart;
   final double? currentPrice;
   final ValueListenable<PricePoint?> hover;
-  final DateTime? lastFetchedAt;
   final BtcRange range;
   final Currency currency;
   final List<Currency> selectedCurrencies;
@@ -196,7 +194,6 @@ class _HomeHeaderState extends State<HomeHeader> {
       child: CurrentPrice(
         price: widget.currentPrice,
         hover: widget.hover,
-        lastFetchedAt: widget.lastFetchedAt,
         range: widget.range,
         currency: widget.currency,
         selectedCurrencies: widget.selectedCurrencies,

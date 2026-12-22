@@ -69,12 +69,13 @@ class _ConverterScreenState extends State<ConverterScreen> {
       (a) => a.converterBtcMode ?? a.btcDisplayMode,
     );
 
-    final rate =
-        context.select<LivePriceController, double?>(
-          (c) => c.rates.forCurrency(currency),
-        ) ??
-        0;
     final isSatsMode = cs.mode == ConverterMode.sats;
+    final rate = isSatsMode
+        ? 0.0
+        : (context.select<LivePriceController, double?>(
+                (c) => c.rates.forCurrency(currency),
+              ) ??
+              0);
     // In sats mode the bottom slot is always BTC. In fiat mode it follows
     // the converter's own display setting.
     final btcMode = isSatsMode ? BtcDisplayMode.btc : selectedBtcMode;

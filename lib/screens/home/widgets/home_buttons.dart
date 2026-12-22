@@ -128,14 +128,19 @@ class StacksOverflowButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
-    final app = context.watch<AppStateNotifier>();
+    final (stackCount, encryptedAtRest, showPortfolio) = context
+        .select<AppStateNotifier, (int, bool, bool)>(
+          (a) => (a.stacks.length, a.stacksEncryptedAtRest, a.showPortfolio),
+        );
     // Every entry is always listed so the menu's shape stays stable; each
     // per-stack action (portfolio total, reorder) is greyed out when it can't
     // run — too few stacks, or locked (the decrypted list is empty under lock).
     // Lock settings stays active in every case.
-    final locked = context.watch<StacksLockController>().isLocked;
-    final canShowTotal = !locked && app.stacks.length >= 2;
-    final canReorder = !locked && app.stacks.length > 1;
+    final locked = context.select<StacksLockController, bool>(
+      (l) => l.isLocked,
+    );
+    final canShowTotal = !locked && stackCount >= 2;
+    final canReorder = !locked && stackCount > 1;
 
     final itemStyle = AppTypography.body.copyWith(
       fontSize: 16,
@@ -172,6 +177,7 @@ class StacksOverflowButton extends StatelessWidget {
     // app.setShowPortfolio so the home screen updates underneath.
     Widget portfolioToggleRow() => StatefulBuilder(
       builder: (ctx, setLocal) {
+        final app = ctx.read<AppStateNotifier>();
         void flip() {
           AppHaptics.light();
           final next = !app.showPortfolio;
@@ -204,7 +210,7 @@ class StacksOverflowButton extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      app.showPortfolio
+                      showPortfolio
                           ? l10n.settingsPortfolioTotalHide
                           : l10n.settingsPortfolioTotal,
                       style: itemStyle,
@@ -255,7 +261,7 @@ class StacksOverflowButton extends StatelessWidget {
             value: _StacksMenuAction.lockStacks,
             child: row(
               Icons.lock_outline,
-              app.stacksEncryptedAtRest
+              encryptedAtRest
                   ? l10n.settingsLockStacksTitle
                   : l10n.overflowBlockStacks,
             ),
@@ -340,10 +346,9 @@ class _OverflowButtonState extends State<OverflowButton> {
       color: cs.onSurface,
     );
 
-    final app = context.watch<AppStateNotifier>();
-
     Widget bitcoinUnitToggleRow() => StatefulBuilder(
       builder: (ctx, setLocal) {
+        final app = ctx.read<AppStateNotifier>();
         final mode = app.btcDisplayMode;
 
         void toggle() {

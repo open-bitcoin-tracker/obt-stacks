@@ -20,7 +20,6 @@ class CurrentPrice extends StatefulWidget {
     super.key,
     required this.price,
     required this.hover,
-    required this.lastFetchedAt,
     required this.range,
     required this.currency,
     required this.selectedCurrencies,
@@ -35,7 +34,6 @@ class CurrentPrice extends StatefulWidget {
 
   final double? price;
   final ValueListenable<PricePoint?> hover;
-  final DateTime? lastFetchedAt;
   final BtcRange range;
   final Currency currency;
   // The user's swipe-cycle ring. We need it locally (not just via the parent

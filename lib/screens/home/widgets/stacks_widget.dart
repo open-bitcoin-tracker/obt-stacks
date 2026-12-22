@@ -170,38 +170,32 @@ class _StackCardRowState extends State<_StackCardRow> {
 
   @override
   Widget build(BuildContext context) {
-    final card = Builder(
-      // Selecting the rate here (not further up) confines the per-tick rebuild
-      // to this card's subtree.
-      builder: (cardContext) => StackCard(
-        name: widget.stack.name,
-        sats: widget.stack.sats,
-        currency: widget.currency,
-        btcRate: cardContext.select<LivePriceController, double?>(
-          (c) => c.rates.forCurrency(widget.currency),
-        ),
-        btcDisplayMode: widget.btcDisplayMode,
-        isHidden: widget.stack.isHidden,
-        imageData: widget.stack.imageData,
-        colorKey: widget.stack.colorKey,
-        position: _position,
-        onTap: () {
-          AppHaptics.light();
-          Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => StackDetailScreen(stackId: widget.stack.id),
-            ),
-          );
-        },
-        onLongPress: () {
-          AppHaptics.medium();
-          _showActionsSheet();
-        },
-        onAvatarTap: () {
-          AppHaptics.light();
-          _showAvatarSheet(cardContext);
-        },
-      ),
+    final card = StackCard(
+      name: widget.stack.name,
+      sats: widget.stack.sats,
+      currency: widget.currency,
+      useLiveRate: true,
+      btcDisplayMode: widget.btcDisplayMode,
+      isHidden: widget.stack.isHidden,
+      imageData: widget.stack.imageData,
+      colorKey: widget.stack.colorKey,
+      position: _position,
+      onTap: () {
+        AppHaptics.light();
+        Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => StackDetailScreen(stackId: widget.stack.id),
+          ),
+        );
+      },
+      onLongPress: () {
+        AppHaptics.medium();
+        _showActionsSheet();
+      },
+      onAvatarTap: () {
+        AppHaptics.light();
+        _showAvatarSheet(context);
+      },
     );
     return _GroupedCardRow(
       card: card,

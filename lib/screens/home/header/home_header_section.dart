@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../api/api.dart';
-import '../../../api/price_series.dart';
 import '../../../data/app_enums.dart';
 import '../../../services/app_haptics.dart';
 import '../../../state/state.dart';
@@ -126,9 +125,6 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
     // controller's convertedSeries memo invalidates) the moment the bundled
     // asset finishes loading. The value itself is read inside the controller.
     context.select<LivePriceController, bool>((c) => c.fxHistory != null);
-    final lastFetchedAt = context.select<LivePriceController, DateTime?>(
-      (c) => c.lastFetchedAt,
-    );
     final intradaySeries = usesAllHistory
         ? null
         : context.select<LivePriceController, List<HistoryPoint>?>(
@@ -153,9 +149,6 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
         : context.select<LivePriceController, bool>(
             (c) => c.isIntradayStale(range),
           );
-    final series = usesAllHistory
-        ? _slicer.slice(allHistory, range)
-        : (intradaySeries ?? const <HistoryPoint>[]);
 
     // Convert each historical point by its own day's FX rate (or the scalar
     // `usdToCurrency` fallback if FX history hasn't loaded) and append the
@@ -164,61 +157,78 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
     // series or the live price actually changes — calling these on every
     // build is cheap, and AreaChart's identical() check keeps passing.
     final priceController = context.read<LivePriceController>();
-    final chartData = priceController.convertedSeriesWithLive(
-      series: series,
-      currency: currency,
-      usdToCurrencyFallback: usdToCurrency,
-      liveUsdToCurrency: liveUsdToCurrency,
-      // A zero live price suppresses the appended point.
-      livePrice: (intradayStale || currentPrice == null) ? 0 : currentPrice,
-    );
+    final List<PricePoint> chartRenderData;
+    final double? rangeAbsDiff;
+    final double? rangePct;
+    int chartWindowStartMs;
+    int chartWindowEndMs;
 
-    // Long-range chart rendering uses the full all-history curve so switching
-    // between 3M–All animates the visible window as a camera zoom.
-    final convertedAllHistory = priceController.convertedAllHistoryWithLive(
-      currency: currency,
-      usdToCurrencyFallback: usdToCurrency,
-      liveUsdToCurrency: liveUsdToCurrency,
-      livePrice: currentPrice ?? 0,
-    );
+    if (usesAllHistory) {
+      // Long-range chart rendering uses the full all-history curve so switching
+      // between 3M–All animates the visible window as a camera zoom. Slice
+      // metadata (window start, range change) is derived directly from this
+      // single converted curve instead of running a second FX conversion pass.
+      chartRenderData = priceController.convertedAllHistoryWithLive(
+        currency: currency,
+        usdToCurrencyFallback: usdToCurrency,
+        liveUsdToCurrency: liveUsdToCurrency,
+        livePrice: currentPrice ?? 0,
+      );
+      final sliced = _slicer.slice(allHistory, range);
+      if (sliced.isNotEmpty && chartRenderData.length >= 2) {
+        final offset = (allHistory.length - sliced.length).clamp(
+          0,
+          chartRenderData.length - 1,
+        );
+        final firstPrice = chartRenderData[offset].price;
+        final lastPrice = chartRenderData.last.price;
+        rangeAbsDiff = lastPrice - firstPrice;
+        rangePct = firstPrice > 0 ? rangeAbsDiff / firstPrice * 100 : null;
+        chartWindowStartMs = chartRenderData[offset].t;
+        chartWindowEndMs = chartRenderData.last.t;
+      } else if (chartRenderData.length >= 2) {
+        rangeAbsDiff = chartRenderData.last.price - chartRenderData.first.price;
+        rangePct = chartRenderData.first.price > 0
+            ? rangeAbsDiff / chartRenderData.first.price * 100
+            : null;
+        chartWindowStartMs = chartRenderData.first.t;
+        chartWindowEndMs = chartRenderData.last.t;
+      } else {
+        rangeAbsDiff = null;
+        rangePct = null;
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        chartWindowStartMs = nowMs - 86400000;
+        chartWindowEndMs = nowMs;
+      }
+    } else {
+      final series = intradaySeries ?? const <HistoryPoint>[];
+      chartRenderData = priceController.convertedSeriesWithLive(
+        series: series,
+        currency: currency,
+        usdToCurrencyFallback: usdToCurrency,
+        liveUsdToCurrency: liveUsdToCurrency,
+        // A zero live price suppresses the appended point.
+        livePrice: (intradayStale || currentPrice == null) ? 0 : currentPrice,
+      );
+      rangeAbsDiff = chartRenderData.length >= 2
+          ? chartRenderData.last.price - chartRenderData.first.price
+          : null;
+      rangePct = rangeAbsDiff != null && chartRenderData.first.price > 0
+          ? rangeAbsDiff / chartRenderData.first.price * 100
+          : null;
+      if (chartRenderData.length >= 2) {
+        chartWindowStartMs = chartRenderData.first.t;
+        chartWindowEndMs = chartRenderData.last.t;
+      } else {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        chartWindowStartMs = nowMs - 86400000;
+        chartWindowEndMs = nowMs;
+      }
+    }
 
     // The price chart, delta text and range-pill percentages are always
     // bitcoin orange — we no longer tint them green/red by direction.
     final chartColor = p.bitcoinOrange;
-    final rangeAbsDiff = chartData.length >= 2
-        ? chartData.last.price - chartData.first.price
-        : null;
-    final rangePct = rangeAbsDiff != null && chartData.first.price > 0
-        ? rangeAbsDiff / chartData.first.price * 100
-        : null;
-
-    // The chart renders the full all-history curve when the range is long
-    // (3M–All) so switching between those ranges can animate the visible
-    // window as a camera zoom instead of swapping the line. For intraday
-    // ranges (1D/1W/1M) the data isn't part of all-history, so we use the
-    // range-specific chartData and the window just covers the series.
-    final chartRenderData = usesAllHistory ? convertedAllHistory : chartData;
-    int chartWindowStartMs;
-    int chartWindowEndMs;
-    if (chartData.length >= 2) {
-      chartWindowStartMs = chartData.first.t;
-      // Both series append their own live "now" point, stamped when each was
-      // last rebuilt. End the window on the one actually drawn, so the curve
-      // ends where the resting dot sits rather than running past it.
-      chartWindowEndMs =
-          usesAllHistory &&
-              chartData is LivePriceSeries &&
-              chartRenderData is LivePriceSeries
-          ? chartRenderData.last.t
-          : chartData.last.t;
-    } else if (chartRenderData.length >= 2) {
-      chartWindowStartMs = chartRenderData.first.t;
-      chartWindowEndMs = chartRenderData.last.t;
-    } else {
-      final nowMs = DateTime.now().millisecondsSinceEpoch;
-      chartWindowStartMs = nowMs - 86400000;
-      chartWindowEndMs = nowMs;
-    }
 
     final priceSwipeHintDismissed = context.select<AppStateNotifier, bool>(
       (a) => a.priceSwipeHintDismissed,
@@ -240,7 +250,6 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
       showChart: widget.showChart,
       currentPrice: currentPrice,
       hover: _hover,
-      lastFetchedAt: lastFetchedAt,
       range: range,
       currency: currency,
       selectedCurrencies: widget.selectedCurrencies,

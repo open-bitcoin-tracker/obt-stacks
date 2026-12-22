@@ -1,6 +1,7 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
+
+import 'chart_spot_cache.dart';
 
 @immutable
 class ChartCamera {
@@ -27,7 +28,7 @@ class ChartScene {
     required this.seriesKey,
   });
 
-  final List<FlSpot> spots;
+  final List<ChartSpot> spots;
   final ChartCamera camera;
   final bool logScale;
   final Object rangeKey, seriesKey;
@@ -65,7 +66,7 @@ class ChartMotion extends ChangeNotifier {
   late final AnimationController _zoom, _fade;
   ChartScene? _target, _settled;
   ChartCamera? _from;
-  List<FlSpot>? _held;
+  List<ChartSpot>? _held;
   Object? _heldSeriesKey;
   bool? _fadingOut;
   double _fadeFrom = 1;
@@ -122,7 +123,10 @@ class ChartMotion extends ChangeNotifier {
     // Same-range ticks can update the destination, but never reset the clock.
   }
 
-  List<FlSpot> _zoomOutSpots(List<FlSpot> outgoing, List<FlSpot> incoming) {
+  List<ChartSpot> _zoomOutSpots(
+    List<ChartSpot> outgoing,
+    List<ChartSpot> incoming,
+  ) {
     final start = outgoing.first.x;
     final end = outgoing.last.x;
     return List.unmodifiable([

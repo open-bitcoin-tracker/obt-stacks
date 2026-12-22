@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import '../../../data/app_enums.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../services/app_haptics.dart';
@@ -21,31 +20,25 @@ class PortfolioTotalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Builder(
-      // Selecting the rate here (not in the screen build) confines the
-      // per-tick rebuild to this card's subtree.
-      builder: (cardContext) => StackCard(
-        name: l10n.totalCardName,
-        sats: totalSats,
-        currency: currency,
-        btcRate: cardContext.select<LivePriceController, double?>(
-          (c) => c.rates.forCurrency(currency),
-        ),
-        btcDisplayMode: app.btcDisplayMode,
-        imageData: app.state.totalImageData,
-        colorKey: app.state.totalColorKey ?? 'grey',
-        position: StackCardPosition.last,
-        onTap: () {
-          AppHaptics.light();
-          Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(builder: (_) => const TotalDetailScreen()),
-          );
-        },
-        onAvatarTap: () {
-          AppHaptics.light();
-          _showTotalAvatarSheet(cardContext, app);
-        },
-      ),
+    return StackCard(
+      name: l10n.totalCardName,
+      sats: totalSats,
+      currency: currency,
+      useLiveRate: true,
+      btcDisplayMode: app.btcDisplayMode,
+      imageData: app.state.totalImageData,
+      colorKey: app.state.totalColorKey ?? 'grey',
+      position: StackCardPosition.last,
+      onTap: () {
+        AppHaptics.light();
+        Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(builder: (_) => const TotalDetailScreen()),
+        );
+      },
+      onAvatarTap: () {
+        AppHaptics.light();
+        _showTotalAvatarSheet(context, app);
+      },
     );
   }
 

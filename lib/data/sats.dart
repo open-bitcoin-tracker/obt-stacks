@@ -5,6 +5,12 @@ class Sats {
   static const int maxSupply = 21000000 * perBtc;
   static const int maxInputDigits = 17;
 
+  static final RegExp _trailingZerosRe = RegExp(r'0+$');
+  static final RegExp _nonDigitsRe = RegExp(r'[^0-9]');
+  static final RegExp _leadingZerosRe = RegExp(r'^0+');
+  static final RegExp _nonNumericRe = RegExp(r'[^0-9.,]');
+  static final RegExp _sepRe = RegExp(r'[.,]');
+
   // Max fractional digits in a BTC raw input string. Matches the 8 decimals of
   // canonical satoshis, so the rounded sats value is lossless.
   static const int btcMaxDecimals = 8;
@@ -25,7 +31,7 @@ class Sats {
     final fraction = sats.remainder(perBtc).abs();
     if (fraction == 0) return whole.toString();
     var fracStr = fraction.toString().padLeft(8, '0');
-    fracStr = fracStr.replaceFirst(RegExp(r'0+$'), '');
+    fracStr = fracStr.replaceFirst(_trailingZerosRe, '');
     return '$whole.$fracStr';
   }
 
@@ -83,9 +89,9 @@ class Sats {
   /// result fits the sats-input constraints (digit cap + supply cap, non-zero).
   /// Returns null if the clipboard contents can't yield a valid amount.
   static String? sanitizePastedSats(String raw) {
-    final digitsOnly = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    final digitsOnly = raw.replaceAll(_nonDigitsRe, '');
     if (digitsOnly.isEmpty) return null;
-    final trimmed = digitsOnly.replaceFirst(RegExp(r'^0+'), '');
+    final trimmed = digitsOnly.replaceFirst(_leadingZerosRe, '');
     if (trimmed.isEmpty) return null;
     if (trimmed.length > maxInputDigits) return null;
     final parsed = int.tryParse(trimmed);
@@ -101,7 +107,7 @@ class Sats {
   /// validates against the 21M supply.
   static String? sanitizePastedBtc(String raw) {
     // Drop everything but digits and the two common decimal separators.
-    final cleaned = raw.replaceAll(RegExp(r'[^0-9.,]'), '');
+    final cleaned = raw.replaceAll(_nonNumericRe, '');
     if (cleaned.isEmpty) return null;
     // Pick the *last* separator as the decimal point; treat any earlier
     // separators as grouping noise and strip them. Handles "1,234.56" (en)
@@ -113,11 +119,9 @@ class Sats {
     if (lastSep < 0) {
       normalized = cleaned;
     } else {
-      final intPart = cleaned
-          .substring(0, lastSep)
-          .replaceAll(RegExp(r'[.,]'), '');
+      final intPart = cleaned.substring(0, lastSep).replaceAll(_sepRe, '');
       final fracPart = cleaned.substring(lastSep + 1);
-      if (fracPart.contains(RegExp(r'[.,]'))) return null;
+      if (fracPart.contains(_sepRe)) return null;
       normalized = fracPart.isEmpty ? intPart : '$intPart.$fracPart';
     }
     if (normalized.isEmpty || normalized == '.') return null;

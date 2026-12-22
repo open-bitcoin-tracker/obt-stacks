@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 
 import '../data/stack_avatar_color.dart';
@@ -115,14 +113,14 @@ Future<void> showAvatarSheet(
         final picked = await pickStackImageBytes();
         if (!context.mounted) return;
         if (picked == null) return;
-        final cropped = await Navigator.of(context).push<Uint8List?>(
+        final cropRect = await Navigator.of(context).push<NormalizedCropRect?>(
           MaterialPageRoute(
             builder: (_) => CropStackImageScreen(imageBytes: picked),
           ),
         );
         if (!context.mounted) return;
-        if (cropped == null) return;
-        final base64 = await processCroppedStackImage(cropped);
+        if (cropRect == null) return;
+        final base64 = await cropAndEncodeStackImage(picked, cropRect);
         if (!context.mounted) return;
         onImageSet(base64);
       } on StackImagePickFailure {
