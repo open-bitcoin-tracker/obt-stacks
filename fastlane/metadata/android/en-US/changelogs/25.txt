@@ -1,0 +1,3 @@
+- Smaller Android APK by replacing heavy chart, image, HTTP, and device plugins with lightweight built-in implementations.
+- Faster startup and lower memory use with compact history storage, on-demand FX loading, and fewer disk writes.
+- Smoother charts and lower battery use by cutting unnecessary per-tick widget rebuilds and GPU overdraw.
