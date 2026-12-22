@@ -1,10 +1,10 @@
 repository: https://github.com/open-bitcoin-tracker/open-bitcoin-tracker
 pubkey: npub1h77ymedug8wrss70h7h9wzmhyj3wx4lhdne5q6kej4uc88u5jucq9pek75
 
-name: Open Bitcoin Tracker
-summary: A private, open-source value tracker for your bitcoin stacks
+name: OBT Stacks
+summary: A private, open-source Bitcoin stack tracker
 description: |
-  Open Bitcoin Tracker is a free, open-source Android app for tracking the value of your bitcoin. Enter holdings manually; OBT does not hold funds, manage keys, or send transactions.
+  OBT Stacks is a free, open-source Android app from Open Bitcoin Tracker for tracking the value of your bitcoin. Enter holdings manually; OBT Stacks does not hold funds, manage keys, or send transactions.
 
   Features:
   - Live BTC prices and chart history from Kraken.

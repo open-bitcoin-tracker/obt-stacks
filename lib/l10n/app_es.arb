@@ -58,7 +58,7 @@
   "snackStacksCorrupted": "Tus datos de stacks están dañados. Abre Ajustes → Quitar bloqueo de stacks para recuperarlos.",
   "currencyPickerHint": "Desliza a la izquierda o a la derecha sobre el precio en la pantalla principal para cambiar entre estas divisas.",
   "settingsAbout": "Acerca de",
-  "aboutAppName": "Open Bitcoin Tracker",
+  "aboutAppName": "OBT Stacks",
   "aboutVersion": "Versión {version}",
   "aboutSectionLinks": "Enlaces",
   "aboutWebsite": "Sitio web",

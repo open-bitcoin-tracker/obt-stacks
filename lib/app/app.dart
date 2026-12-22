@@ -29,8 +29,8 @@ class _HomeShell extends StatelessWidget {
   }
 }
 
-class OpenBitcoinTrackerApp extends StatelessWidget {
-  const OpenBitcoinTrackerApp({super.key, required this.prefs});
+class ObtStacksApp extends StatelessWidget {
+  const ObtStacksApp({super.key, required this.prefs});
 
   final SharedPreferences prefs;
 
@@ -49,7 +49,7 @@ class OpenBitcoinTrackerApp extends StatelessWidget {
           // rebuild so changes via the Settings picker take effect immediately.
           Intl.defaultLocale = locale.toLanguageTag().replaceAll('-', '_');
           return MaterialApp(
-            title: 'Open Bitcoin Tracker',
+            title: 'OBT Stacks',
             debugShowCheckedModeBanner: false,
             theme: lightVariant == LightVariant.pink
                 ? AppThemes.lightPink()

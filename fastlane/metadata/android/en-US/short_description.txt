@@ -1,1 +1,1 @@
-A private, open-source value tracker for your bitcoin stacks
+A private, open-source Bitcoin stack tracker

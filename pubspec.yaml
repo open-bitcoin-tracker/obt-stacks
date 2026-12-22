@@ -1,5 +1,5 @@
 name: open_bitcoin_tracker
-description: "Open Bitcoin Tracker. A value tracker for your bitcoin portfolio."
+description: "OBT Stacks. A private, open-source Bitcoin stack tracker."
 publish_to: 'none'
 
 version: 1.9.1+25

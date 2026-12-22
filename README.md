@@ -1,6 +1,6 @@
-# Open Bitcoin Tracker
+# OBT Stacks
 
-Open Bitcoin Tracker (OBT) is a free, open-source Android app for tracking the value of your bitcoin. Enter holdings manually; the app does not hold funds, manage keys, or send transactions.
+OBT Stacks is a free, open-source Bitcoin stack tracker from [Open Bitcoin Tracker](https://openbitcointracker.com). Enter holdings manually; the app does not hold funds, manage keys, or send transactions.
 
 ## Install
 

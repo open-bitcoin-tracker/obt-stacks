@@ -58,7 +58,7 @@
   "snackStacksCorrupted": "Данные Stacks повреждены. Откройте Настройки → Снять блокировку Stacks для восстановления.",
   "currencyPickerHint": "Проведите вправо или вправо по цене на главном экране, чтобы переключаться между валютами.",
   "settingsAbout": "О приложении",
-  "aboutAppName": "Open Bitcoin Tracker",
+  "aboutAppName": "OBT Stacks",
   "aboutVersion": "Версия {version}",
   "aboutSectionLinks": "Ссылки",
   "aboutWebsite": "Сайт",

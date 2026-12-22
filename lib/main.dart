@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
 import 'services/app_orientation.dart';
-export 'app/app.dart' show OpenBitcoinTrackerApp;
+export 'app/app.dart' show ObtStacksApp;
 export 'services/app_orientation.dart';
 
 Future<void> main() async {
@@ -15,5 +15,5 @@ Future<void> main() async {
   // GlobalMaterialLocalizations.delegate without duplicating CLDR tables here.
   unawaited(SystemChrome.setPreferredOrientations(kDefaultOrientations));
   final prefs = await SharedPreferences.getInstance();
-  runApp(OpenBitcoinTrackerApp(prefs: prefs));
+  runApp(ObtStacksApp(prefs: prefs));
 }

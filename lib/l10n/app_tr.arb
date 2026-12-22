@@ -58,7 +58,7 @@
   "snackStacksCorrupted": "Stacks verileriniz bozuk. Kurtarmak için Ayarlar → Stacks kilidini kaldır seçeneğine gidin.",
   "currencyPickerHint": "Para birimleri arasında geçiş yapmak için ana ekrandaki fiyatı sola veya sağa kaydırın.",
   "settingsAbout": "Hakkında",
-  "aboutAppName": "Open Bitcoin Tracker",
+  "aboutAppName": "OBT Stacks",
   "aboutVersion": "Sürüm {version}",
   "aboutSectionLinks": "Bağlantılar",
   "aboutWebsite": "Web sitesi",

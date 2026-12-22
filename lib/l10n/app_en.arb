@@ -232,7 +232,7 @@
   "@settingsAbout": {
     "description": "Settings row label that opens the About screen."
   },
-  "aboutAppName": "Open Bitcoin Tracker",
+  "aboutAppName": "OBT Stacks",
   "@aboutAppName": {
     "description": "App name shown at the top of the About screen. Always rendered as the brand name regardless of UI language."
   },
