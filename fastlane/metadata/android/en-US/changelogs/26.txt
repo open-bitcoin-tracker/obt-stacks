@@ -1,0 +1,2 @@
+- Renamed the app to OBT Stacks with a new stacked-rings app icon and updated repository links.
+- Completed missing translations and improved phrasing, grammar, and mobile UI fit across all nine non-English languages.
