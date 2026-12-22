@@ -139,7 +139,7 @@ void main() {
       // Settings churn is debounced; backgrounding must flush it through the
       // same single-blob path that re-emits the cached envelope.
       h.notifier.didChangeAppLifecycleState(AppLifecycleState.paused);
-      await pumpEventQueue();
+      await h.repo.drainPendingSaves();
 
       final afterBlob =
           jsonDecode(h.prefs.getString('btc_tracker')!) as Map<String, dynamic>;
@@ -166,7 +166,7 @@ void main() {
 
       h.notifier.setCurrency(Currency.eur);
       h.notifier.flushPendingSave();
-      await pumpEventQueue();
+      await h.repo.drainPendingSaves();
 
       final blob =
           jsonDecode(h.prefs.getString('btc_tracker')!) as Map<String, dynamic>;
@@ -193,7 +193,7 @@ void main() {
                 as Map<String, dynamic>)['stacksEnc'];
 
         h.notifier.addStack(const Stack(id: 'b', name: 'Hot', sats: 5));
-        await pumpEventQueue();
+        await h.repo.drainPendingSaves();
 
         final blob =
             jsonDecode(h.prefs.getString('btc_tracker')!)
@@ -272,7 +272,7 @@ void main() {
       // the wraps are wiped, is undecryptable and the stacks are lost.
       h.notifier.removeStack('a');
       await h.notifier.clearEncryptionAndSave();
-      await pumpEventQueue();
+      await h.repo.drainPendingSaves();
 
       final raw = h.prefs.getString('btc_tracker')!;
       expect(
