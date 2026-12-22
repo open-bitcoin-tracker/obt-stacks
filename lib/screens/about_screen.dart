@@ -14,9 +14,9 @@ import 'settings/settings_widgets.dart';
 const String _kWebsiteUrl = 'https://openbitcointracker.com';
 const String _kPrivacyPolicyUrl = 'https://openbitcointracker.com/privacy/';
 const String _kSourceCodeUrl =
-    'https://github.com/open-bitcoin-tracker/open-bitcoin-tracker';
+    'https://github.com/open-bitcoin-tracker/obt-stacks';
 const String _kLatestReleaseUrl =
-    'https://github.com/open-bitcoin-tracker/open-bitcoin-tracker/releases/latest';
+    'https://github.com/open-bitcoin-tracker/obt-stacks/releases/latest';
 const String _kZapstoreUrl =
     'https://zapstore.dev/apps/com.openbitcointracker.app';
 const String _kKrakenUrl = 'https://www.kraken.com';
