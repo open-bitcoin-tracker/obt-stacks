@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Generate the OBT Stacks production launcher icons (Banded Ring).
+"""Generate the OBT Stacks production launcher icons (Stacked Rings).
 
-Creates clean, mask-free analytical SVG geometry and rasterizes crisp 1024x1024
-PNGs via `rsvg-convert`:
+Creates clean SVG vector geometry and rasterizes crisp 1024x1024 PNGs via
+`rsvg-convert`:
   - assets/icon/app_icon.svg               (reusable vector master)
-  - assets/icon/app_icon.png               (full icon on #FFFFFF, 728x728 mark)
-  - assets/icon/app_icon_foreground.png    (Android adaptive foreground, 612x612 inside 66/108 safe zone)
-  - assets/icon/app_icon_monochrome.png    (Android 13+ monochrome silhouette, 614x614 inside 66/108 safe zone)
+  - assets/icon/app_icon.png               (full icon on #FFFFFF, ~676x653 mark)
+  - assets/icon/app_icon_foreground.png    (Android adaptive foreground, inside 66/108 safe zone)
+  - assets/icon/app_icon_monochrome.png    (Android 13+ monochrome silhouette, wider cutout gaps)
   - fastlane/metadata/android/en-US/images/icon.png (store listing icon, identical to app_icon.png)
 
 After running this script, run `dart run flutter_launcher_icons` to regenerate
@@ -15,7 +15,6 @@ all Android mipmap and adaptive drawable densities.
 
 from __future__ import annotations
 
-import math
 import shutil
 import subprocess
 import tempfile
@@ -28,97 +27,146 @@ FASTLANE_ICON = ROOT / "fastlane" / "metadata" / "android" / "en-US" / "images" 
 CANVAS = 1024
 CENTER = CANVAS / 2  # 512.0
 
-# Warm Bitcoin-orange gradient sampled from the Open Bitcoin Tracker platform ring.
-GRADIENT_STOPS = (
-    ("0%", "#FEC468"),
-    ("32%", "#FBAE43"),
-    ("68%", "#F7931A"),
-    ("100%", "#EE8612"),
-)
+
+def linear_gradient(gid: str, stops: tuple[tuple[str, str], ...], x1: float, y1: float, x2: float, y2: float) -> str:
+    stop_lines = "\n".join(f'      <stop offset="{off}" stop-color="{col}"/>' for off, col in stops)
+    return (
+        f'    <linearGradient id="{gid}" gradientUnits="userSpaceOnUse" '
+        f'x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}">\n'
+        f"{stop_lines}\n"
+        "    </linearGradient>"
+    )
 
 
-def banded_ring_paths(R: float, r: float, gap: float) -> list[str]:
-    """Return 4 exact SVG paths (top cap, left pillar, right pillar, bottom cap)."""
-    h = (2.0 * R - 2.0 * gap) / 3.0
-    y_cap_dy = h / 2.0 + gap
-    y_mid_dy = h / 2.0
-    if not (y_mid_dy < r < y_cap_dy < R):
-        raise ValueError(
-            f"Invalid band geometry: require h/2 ({y_mid_dy:.2f}) < r ({r}) < h/2+gap ({y_cap_dy:.2f}) < R ({R})"
+def build_svg(
+    *,
+    rx: float,
+    ry: float,
+    hrx: float,
+    hry: float,
+    extrude: float,
+    step: float,
+    gap_stroke: float,
+    scale: float,
+    background: str | None,
+    monochrome: bool,
+) -> str:
+    cx = CENTER
+    cy_mid = CENTER - extrude / 2.0
+    cys = (cy_mid + step, cy_mid, cy_mid - step)  # bottom -> mid -> top
+
+    def slab_path(cy: float) -> str:
+        return (
+            f"M {cx - rx:.2f},{cy:.2f} "
+            f"A {rx:.2f},{ry:.2f} 0 1,1 {cx + rx:.2f},{cy:.2f} "
+            f"L {cx + rx:.2f},{cy + extrude:.2f} "
+            f"A {rx:.2f},{ry:.2f} 0 1,1 {cx - rx:.2f},{cy + extrude:.2f} Z"
         )
 
-    cx = CENTER
-    cy = CENTER
+    def ring_top_path(cy: float) -> str:
+        return (
+            f"M {cx - rx:.2f},{cy:.2f} "
+            f"A {rx:.2f},{ry:.2f} 0 1,0 {cx + rx:.2f},{cy:.2f} "
+            f"A {rx:.2f},{ry:.2f} 0 1,0 {cx - rx:.2f},{cy:.2f} Z "
+            f"M {cx - hrx:.2f},{cy:.2f} "
+            f"A {hrx:.2f},{hry:.2f} 0 1,1 {cx + hrx:.2f},{cy:.2f} "
+            f"A {hrx:.2f},{hry:.2f} 0 1,1 {cx - hrx:.2f},{cy:.2f} Z"
+        )
 
-    # Top and bottom dome caps (outer circle chord at dy = h/2 + gap).
-    x_cap = math.sqrt(R * R - y_cap_dy * y_cap_dy)
-    y_top = cy - y_cap_dy
-    y_bot = cy + y_cap_dy
+    def front_wall_path(cy: float) -> str:
+        return (
+            f"M {cx - rx:.2f},{cy:.2f} "
+            f"L {cx - rx:.2f},{cy + extrude:.2f} "
+            f"A {rx:.2f},{ry:.2f} 0 0,0 {cx + rx:.2f},{cy + extrude:.2f} "
+            f"L {cx + rx:.2f},{cy:.2f} "
+            f"A {rx:.2f},{ry:.2f} 0 0,1 {cx - rx:.2f},{cy:.2f} Z"
+        )
 
-    top_cap = (
-        f"M {cx - x_cap:.3f},{y_top:.3f} "
-        f"A {R:.3f},{R:.3f} 0 0,1 {cx + x_cap:.3f},{y_top:.3f} Z"
-    )
-    bottom_cap = (
-        f"M {cx + x_cap:.3f},{y_bot:.3f} "
-        f"A {R:.3f},{R:.3f} 0 0,1 {cx - x_cap:.3f},{y_bot:.3f} Z"
-    )
-
-    # Middle left and right pillars bounded by outer circle R and inner hole r at dy = ±h/2.
-    x_mo = math.sqrt(R * R - y_mid_dy * y_mid_dy)
-    x_mi = math.sqrt(r * r - y_mid_dy * y_mid_dy)
-    y_m0 = cy - y_mid_dy
-    y_m1 = cy + y_mid_dy
-
-    left_pillar = (
-        f"M {cx - x_mo:.3f},{y_m0:.3f} "
-        f"A {R:.3f},{R:.3f} 0 0,0 {cx - x_mo:.3f},{y_m1:.3f} "
-        f"L {cx - x_mi:.3f},{y_m1:.3f} "
-        f"A {r:.3f},{r:.3f} 0 0,1 {cx - x_mi:.3f},{y_m0:.3f} Z"
-    )
-    right_pillar = (
-        f"M {cx + x_mi:.3f},{y_m0:.3f} "
-        f"A {r:.3f},{r:.3f} 0 0,1 {cx + x_mi:.3f},{y_m1:.3f} "
-        f"L {cx + x_mo:.3f},{y_m1:.3f} "
-        f"A {R:.3f},{R:.3f} 0 0,0 {cx + x_mo:.3f},{y_m0:.3f} Z"
+    masks = (
+        '    <mask id="cutMid" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">\n'
+        '      <rect width="1024" height="1024" fill="#FFFFFF"/>\n'
+        f'      <path d="{slab_path(cys[2])}" fill="#000000" stroke="#000000" '
+        f'stroke-width="{gap_stroke:.2f}" stroke-linejoin="round"/>\n'
+        "    </mask>\n"
+        '    <mask id="cutBot" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">\n'
+        '      <rect width="1024" height="1024" fill="#FFFFFF"/>\n'
+        f'      <path d="{slab_path(cys[1])}" fill="#000000" stroke="#000000" '
+        f'stroke-width="{gap_stroke:.2f}" stroke-linejoin="round"/>\n'
+        f'      <path d="{slab_path(cys[2])}" fill="#000000" stroke="#000000" '
+        f'stroke-width="{gap_stroke:.2f}" stroke-linejoin="round"/>\n'
+        "    </mask>"
     )
 
-    return [top_cap, left_pillar, right_pillar, bottom_cap]
-
-
-def build_svg(R: float, r: float, gap: float, *, background: str | None, monochrome: bool) -> str:
-    paths = banded_ring_paths(R, r, gap)
     bg_elem = f'  <rect width="{CANVAS}" height="{CANVAS}" fill="{background}"/>\n' if background else ""
+    group_open = (
+        f'  <g transform="translate({CENTER:.0f} {CENTER:.0f}) scale({scale:.4f}) translate(-{CENTER:.0f} -{CENTER:.0f})">'
+        if scale != 1.0
+        else "  <g>"
+    )
 
     if monochrome:
-        defs = ""
-        fill = "#000000"
-    else:
-        # Align gradient diagonally across the mark bounding box so full and foreground share identical tone.
-        x1 = CENTER - R * 0.92
-        y1 = CENTER - R * 0.98
-        x2 = CENTER + R * 0.94
-        y2 = CENTER + R * 0.98
-        stops = "\n".join(f'      <stop offset="{off}" stop-color="{col}"/>' for off, col in GRADIENT_STOPS)
-        defs = (
-            "  <defs>\n"
-            f'    <linearGradient id="obtOrange" gradientUnits="userSpaceOnUse" '
-            f'x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}">\n'
-            f"{stops}\n"
-            "    </linearGradient>\n"
-            "  </defs>\n"
+        top_slab_with_hole = (
+            f"{slab_path(cys[2])} "
+            f"M {cx - hrx:.2f},{cys[2]:.2f} "
+            f"A {hrx:.2f},{hry:.2f} 0 1,0 {cx + hrx:.2f},{cys[2]:.2f} "
+            f"A {hrx:.2f},{hry:.2f} 0 1,0 {cx - hrx:.2f},{cys[2]:.2f} Z"
         )
-        fill = "url(#obtOrange)"
+        defs = f"  <defs>\n{masks}\n  </defs>\n"
+        body = (
+            f"{group_open}\n"
+            f'    <path d="{slab_path(cys[0])}" fill="#000000" mask="url(#cutBot)"/>\n'
+            f'    <path d="{slab_path(cys[1])}" fill="#000000" mask="url(#cutMid)"/>\n'
+            f'    <path d="{top_slab_with_hole}" fill="#000000" fill-rule="evenodd"/>\n'
+            "  </g>\n"
+        )
+    else:
+        grads = "\n".join(
+            [
+                linear_gradient(
+                    "gTopFace",
+                    (("0%", "#FEC972"), ("32%", "#FCB34C"), ("68%", "#F8961E"), ("100%", "#EF8612")),
+                    240, 250, 780, 500,
+                ),
+                linear_gradient(
+                    "gTopSide",
+                    (("0%", "#F79B2A"), ("35%", "#F18A15"), ("70%", "#E77C0E"), ("100%", "#DC7009")),
+                    248, 360, 776, 520,
+                ),
+                linear_gradient(
+                    "gMid",
+                    (("0%", "#F9A132"), ("35%", "#F48D18"), ("70%", "#EC8110"), ("100%", "#E0740B")),
+                    248, 450, 776, 660,
+                ),
+                linear_gradient(
+                    "gBot",
+                    (("0%", "#F38F1D"), ("35%", "#EB8011"), ("70%", "#E0740B"), ("100%", "#D16807")),
+                    248, 570, 776, 780,
+                ),
+            ]
+        )
+        hole_clip = (
+            '    <clipPath id="holeClip">\n'
+            f'      <ellipse cx="{cx:.2f}" cy="{cys[2]:.2f}" rx="{hrx:.2f}" ry="{hry:.2f}"/>\n'
+            "    </clipPath>"
+        )
+        defs = f"  <defs>\n{grads}\n{masks}\n{hole_clip}\n  </defs>\n"
+        body = (
+            f"{group_open}\n"
+            f'    <path d="{slab_path(cys[0])}" fill="url(#gBot)" mask="url(#cutBot)"/>\n'
+            f'    <path d="{slab_path(cys[1])}" fill="url(#gMid)" mask="url(#cutMid)"/>\n'
+            f'    <path d="{front_wall_path(cys[2])}" fill="url(#gTopSide)"/>\n'
+            f'    <ellipse cx="{cx:.2f}" cy="{cys[2] + 20:.2f}" rx="{hrx:.2f}" ry="{hry:.2f}" '
+            f'fill="url(#gTopSide)" clip-path="url(#holeClip)"/>\n'
+            f'    <path d="{ring_top_path(cys[2])}" fill="url(#gTopFace)" fill-rule="evenodd"/>\n'
+            "  </g>\n"
+        )
 
-    path_elems = "\n".join(f'    <path d="{d}"/>' for d in paths)
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {CANVAS} {CANVAS}" '
         f'width="{CANVAS}" height="{CANVAS}">\n'
         f"{defs}"
         f"{bg_elem}"
-        f'  <g fill="{fill}">\n'
-        f"{path_elems}\n"
-        "  </g>\n"
+        f"{body}"
         "</svg>\n"
     )
 
@@ -139,21 +187,30 @@ def rasterize(svg_text: str, out_png: Path) -> None:
 def main() -> None:
     ICON_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 1. Master SVG + Full icon on solid white (728x728 mark: 3x200px bands + 2x64px cuts)
-    full_svg = build_svg(R=364, r=156, gap=64, background="#FFFFFF", monochrome=False)
+    # 1. Master SVG + Full icon on solid white (~676x653 mark optically matching the platform ring)
+    full_svg = build_svg(
+        rx=264, ry=110, hrx=114, hry=47, extrude=34, step=128, gap_stroke=46,
+        scale=1.28, background="#FFFFFF", monochrome=False,
+    )
     svg_master_path = ICON_DIR / "app_icon.svg"
     svg_master_path.write_text(full_svg)
 
     app_icon_png = ICON_DIR / "app_icon.png"
     rasterize(full_svg, app_icon_png)
 
-    # 2. Android adaptive foreground (612x612 mark: 3x168px bands + 2x54px cuts, inside 66/108 = 626px safe zone)
-    fg_svg = build_svg(R=306, r=130, gap=54, background=None, monochrome=False)
+    # 2. Android adaptive foreground (528x510 mark strictly inside Android's 66/108 = 626px safe zone)
+    fg_svg = build_svg(
+        rx=264, ry=110, hrx=114, hry=47, extrude=34, step=128, gap_stroke=46,
+        scale=1.0, background=None, monochrome=False,
+    )
     fg_png = ICON_DIR / "app_icon_foreground.png"
     rasterize(fg_svg, fg_png)
 
-    # 3. Android 13+ monochrome silhouette (614x614 mark: 3x166px bands + 2x58px cuts, slightly wider hole/gaps)
-    mono_svg = build_svg(R=307, r=138, gap=58, background=None, monochrome=True)
+    # 3. Android 13+ monochrome silhouette (slightly wider hole + 54px knockout cuts for small-size clarity)
+    mono_svg = build_svg(
+        rx=264, ry=110, hrx=122, hry=51, extrude=32, step=134, gap_stroke=54,
+        scale=1.0, background=None, monochrome=True,
+    )
     mono_png = ICON_DIR / "app_icon_monochrome.png"
     rasterize(mono_svg, mono_png)
 

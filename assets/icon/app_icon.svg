@@ -1,17 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <linearGradient id="obtOrange" gradientUnits="userSpaceOnUse" x1="177.1" y1="155.3" x2="854.2" y2="868.7">
-      <stop offset="0%" stop-color="#FEC468"/>
-      <stop offset="32%" stop-color="#FBAE43"/>
-      <stop offset="68%" stop-color="#F7931A"/>
-      <stop offset="100%" stop-color="#EE8612"/>
+    <linearGradient id="gTopFace" gradientUnits="userSpaceOnUse" x1="240.0" y1="250.0" x2="780.0" y2="500.0">
+      <stop offset="0%" stop-color="#FEC972"/>
+      <stop offset="32%" stop-color="#FCB34C"/>
+      <stop offset="68%" stop-color="#F8961E"/>
+      <stop offset="100%" stop-color="#EF8612"/>
     </linearGradient>
+    <linearGradient id="gTopSide" gradientUnits="userSpaceOnUse" x1="248.0" y1="360.0" x2="776.0" y2="520.0">
+      <stop offset="0%" stop-color="#F79B2A"/>
+      <stop offset="35%" stop-color="#F18A15"/>
+      <stop offset="70%" stop-color="#E77C0E"/>
+      <stop offset="100%" stop-color="#DC7009"/>
+    </linearGradient>
+    <linearGradient id="gMid" gradientUnits="userSpaceOnUse" x1="248.0" y1="450.0" x2="776.0" y2="660.0">
+      <stop offset="0%" stop-color="#F9A132"/>
+      <stop offset="35%" stop-color="#F48D18"/>
+      <stop offset="70%" stop-color="#EC8110"/>
+      <stop offset="100%" stop-color="#E0740B"/>
+    </linearGradient>
+    <linearGradient id="gBot" gradientUnits="userSpaceOnUse" x1="248.0" y1="570.0" x2="776.0" y2="780.0">
+      <stop offset="0%" stop-color="#F38F1D"/>
+      <stop offset="35%" stop-color="#EB8011"/>
+      <stop offset="70%" stop-color="#E0740B"/>
+      <stop offset="100%" stop-color="#D16807"/>
+    </linearGradient>
+    <mask id="cutMid" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#FFFFFF"/>
+      <path d="M 248.00,367.00 A 264.00,110.00 0 1,1 776.00,367.00 L 776.00,401.00 A 264.00,110.00 0 1,1 248.00,401.00 Z" fill="#000000" stroke="#000000" stroke-width="46.00" stroke-linejoin="round"/>
+    </mask>
+    <mask id="cutBot" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#FFFFFF"/>
+      <path d="M 248.00,495.00 A 264.00,110.00 0 1,1 776.00,495.00 L 776.00,529.00 A 264.00,110.00 0 1,1 248.00,529.00 Z" fill="#000000" stroke="#000000" stroke-width="46.00" stroke-linejoin="round"/>
+      <path d="M 248.00,367.00 A 264.00,110.00 0 1,1 776.00,367.00 L 776.00,401.00 A 264.00,110.00 0 1,1 248.00,401.00 Z" fill="#000000" stroke="#000000" stroke-width="46.00" stroke-linejoin="round"/>
+    </mask>
+    <clipPath id="holeClip">
+      <ellipse cx="512.00" cy="367.00" rx="114.00" ry="47.00"/>
+    </clipPath>
   </defs>
   <rect width="1024" height="1024" fill="#FFFFFF"/>
-  <g fill="url(#obtOrange)">
-    <path d="M 187.038,348.000 A 364.000,364.000 0 0,1 836.962,348.000 Z"/>
-    <path d="M 162.006,412.000 A 364.000,364.000 0 0,0 162.006,612.000 L 392.267,612.000 A 156.000,156.000 0 0,1 392.267,412.000 Z"/>
-    <path d="M 631.733,412.000 A 156.000,156.000 0 0,1 631.733,612.000 L 861.994,612.000 A 364.000,364.000 0 0,0 861.994,412.000 Z"/>
-    <path d="M 836.962,676.000 A 364.000,364.000 0 0,1 187.038,676.000 Z"/>
+  <g transform="translate(512 512) scale(1.2800) translate(-512 -512)">
+    <path d="M 248.00,623.00 A 264.00,110.00 0 1,1 776.00,623.00 L 776.00,657.00 A 264.00,110.00 0 1,1 248.00,657.00 Z" fill="url(#gBot)" mask="url(#cutBot)"/>
+    <path d="M 248.00,495.00 A 264.00,110.00 0 1,1 776.00,495.00 L 776.00,529.00 A 264.00,110.00 0 1,1 248.00,529.00 Z" fill="url(#gMid)" mask="url(#cutMid)"/>
+    <path d="M 248.00,367.00 L 248.00,401.00 A 264.00,110.00 0 0,0 776.00,401.00 L 776.00,367.00 A 264.00,110.00 0 0,1 248.00,367.00 Z" fill="url(#gTopSide)"/>
+    <ellipse cx="512.00" cy="387.00" rx="114.00" ry="47.00" fill="url(#gTopSide)" clip-path="url(#holeClip)"/>
+    <path d="M 248.00,367.00 A 264.00,110.00 0 1,0 776.00,367.00 A 264.00,110.00 0 1,0 248.00,367.00 Z M 398.00,367.00 A 114.00,47.00 0 1,1 626.00,367.00 A 114.00,47.00 0 1,1 398.00,367.00 Z" fill="url(#gTopFace)" fill-rule="evenodd"/>
   </g>
 </svg>
