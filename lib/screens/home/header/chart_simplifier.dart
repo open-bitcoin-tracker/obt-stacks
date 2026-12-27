@@ -11,8 +11,9 @@ import 'chart_spot_cache.dart';
 /// peaks and dips. Ranges with room for every price keep them all.
 class ChartSimplifier {
   /// Horizontal pixels that share one price. Wider than the line itself, so
-  /// sharp swings don't run together.
-  static const double _pixelsPerPoint = 4;
+  /// sharp swings don't run together, and about what a day's candles take on a
+  /// phone, so every range looks equally detailed.
+  static const double _pixelsPerPoint = 3.5;
 
   List<ChartSpot>? _spots;
   double? _bucket;
@@ -25,10 +26,10 @@ class ChartSimplifier {
     required double width,
   }) {
     if (spots.isEmpty || span <= 0 || width <= 0) return const [];
-    // Rounded to half powers of two, so a zoom steps through a few groupings
-    // instead of reshaping the line on every frame.
+    // Rounded to eighths of a power of two: small changes of span reuse the
+    // line, and no range ends up more than 5% off the spacing.
     final exact = span / width * _pixelsPerPoint;
-    final step = (math.log(exact) / math.ln2 * 2).round() / 2;
+    final step = (math.log(exact) / math.ln2 * 8).round() / 8;
     final bucket = math.pow(2, step).toDouble();
     if (identical(spots, _spots) && bucket == _bucket) return _kept;
     _spots = spots;
