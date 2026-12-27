@@ -1,0 +1,2 @@
+- The price chart's line is thicker.
+- Long ranges are calmer: sharp ups and downs no longer run together.
