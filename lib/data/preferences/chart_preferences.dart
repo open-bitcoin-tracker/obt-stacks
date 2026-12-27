@@ -15,6 +15,7 @@ class ChartPreferences {
     this.livePriceCadence = LivePriceCadence.live,
     this.swipeChipHintDismissed = false,
     this.priceSwipeHintDismissed = false,
+    this.measureHintDismissed = false,
     this.showPriceDelta = false,
     this.showHighLow = true,
   });
@@ -29,6 +30,7 @@ class ChartPreferences {
   final LivePriceCadence livePriceCadence;
   final bool swipeChipHintDismissed;
   final bool priceSwipeHintDismissed;
+  final bool measureHintDismissed;
   final bool showPriceDelta;
   // Labels the highest and lowest price in the visible range on the chart.
   final bool showHighLow;
@@ -44,6 +46,7 @@ class ChartPreferences {
     LivePriceCadence? livePriceCadence,
     bool? swipeChipHintDismissed,
     bool? priceSwipeHintDismissed,
+    bool? measureHintDismissed,
     bool? showPriceDelta,
     bool? showHighLow,
   }) => ChartPreferences(
@@ -63,6 +66,7 @@ class ChartPreferences {
         swipeChipHintDismissed ?? this.swipeChipHintDismissed,
     priceSwipeHintDismissed:
         priceSwipeHintDismissed ?? this.priceSwipeHintDismissed,
+    measureHintDismissed: measureHintDismissed ?? this.measureHintDismissed,
     showPriceDelta: showPriceDelta ?? this.showPriceDelta,
     showHighLow: showHighLow ?? this.showHighLow,
   );

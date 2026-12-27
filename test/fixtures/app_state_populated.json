@@ -50,6 +50,7 @@
   "totalProjectedPriceCurrency": "EUR",
   "swipeChipHintDismissed": true,
   "priceSwipeHintDismissed": true,
+  "measureHintDismissed": true,
   "showPriceDelta": true,
   "showHighLow": false
 }

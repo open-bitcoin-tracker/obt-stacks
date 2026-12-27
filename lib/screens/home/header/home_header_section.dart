@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../api/api.dart';
+import '../../../api/ohlc_window.dart';
 import '../../../data/app_enums.dart';
 import '../../../services/app_haptics.dart';
 import '../../../state/state.dart';
@@ -45,6 +46,7 @@ class HomeHeaderSection extends StatefulWidget {
 
 class _HomeHeaderSectionState extends State<HomeHeaderSection> {
   final ValueNotifier<PricePoint?> _hover = ValueNotifier(null);
+  final ValueNotifier<PriceSpan?> _measure = ValueNotifier(null);
   int _lastHoverHapticMs = 0;
 
   // Set to true the first time the user swipes the price (or the picker
@@ -92,10 +94,18 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
     }
   }
 
+  void _hoverHaptic() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastHoverHapticMs < 90) return;
+    _lastHoverHapticMs = now;
+    AppHaptics.selection();
+  }
+
   @override
   void dispose() {
     _priceController?.removeListener(_onPriceTick);
     _hover.dispose();
+    _measure.dispose();
     super.dispose();
   }
 
@@ -210,14 +220,19 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
         // A zero live price suppresses the appended point.
         livePrice: (intradayStale || currentPrice == null) ? 0 : currentPrice,
       );
-      rangeAbsDiff = chartRenderData.length >= 2
-          ? chartRenderData.last.price - chartRenderData.first.price
+      // The candles before the range's start only carry the line on to the
+      // screen's edge; the range, its change and its labels leave them out.
+      final first = chartRenderData.length >= 2
+          ? chartRenderData[OhlcWindow.forRange(range)!.startIndex(series)]
           : null;
-      rangePct = rangeAbsDiff != null && chartRenderData.first.price > 0
-          ? rangeAbsDiff / chartRenderData.first.price * 100
+      rangeAbsDiff = first != null
+          ? chartRenderData.last.price - first.price
           : null;
-      if (chartRenderData.length >= 2) {
-        chartWindowStartMs = chartRenderData.first.t;
+      rangePct = rangeAbsDiff != null && first!.price > 0
+          ? rangeAbsDiff / first.price * 100
+          : null;
+      if (first != null) {
+        chartWindowStartMs = first.t;
         chartWindowEndMs = chartRenderData.last.t;
       } else {
         final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -250,6 +265,7 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
       showChart: widget.showChart,
       currentPrice: currentPrice,
       hover: _hover,
+      measure: _measure,
       range: range,
       currency: currency,
       selectedCurrencies: widget.selectedCurrencies,
@@ -508,18 +524,20 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
       loading: intradayLoading,
       onRange: (r) {
         _hover.value = null;
+        _measure.value = null;
         widget.onRange(r);
       },
       onHover: (point) {
         if (_hover.value?.t == point?.t) return;
         _hover.value = point;
-        if (point != null) {
-          final now = DateTime.now().millisecondsSinceEpoch;
-          if (now - _lastHoverHapticMs >= 90) {
-            _lastHoverHapticMs = now;
-            AppHaptics.selection();
-          }
-        }
+        if (point != null) _hoverHaptic();
+      },
+      onMeasure: (span) {
+        _measure.value = span;
+        if (span == null) return;
+        _hoverHaptic();
+        final app = context.read<AppStateNotifier>();
+        if (!app.measureHintDismissed) app.dismissMeasureHint();
       },
       onRetry: widget.onRetry,
       onOpenConverter: widget.onOpenConverter,

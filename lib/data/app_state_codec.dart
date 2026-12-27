@@ -50,6 +50,7 @@ abstract final class AppStateCodec {
       'totalProjectedPriceCurrency': state.totalProjectedPriceCurrency,
     'swipeChipHintDismissed': state.swipeChipHintDismissed,
     'priceSwipeHintDismissed': state.priceSwipeHintDismissed,
+    'measureHintDismissed': state.measureHintDismissed,
     'showPriceDelta': state.showPriceDelta,
     'showHighLow': state.showHighLow,
   };
@@ -156,6 +157,7 @@ abstract final class AppStateCodec {
       swipeChipHintDismissed: json['swipeChipHintDismissed'] as bool? ?? false,
       priceSwipeHintDismissed:
           json['priceSwipeHintDismissed'] as bool? ?? false,
+      measureHintDismissed: json['measureHintDismissed'] as bool? ?? false,
       showPriceDelta: json['showPriceDelta'] as bool? ?? false,
       showHighLow: json['showHighLow'] as bool? ?? true,
     );

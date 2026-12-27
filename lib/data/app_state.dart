@@ -58,6 +58,7 @@ class AppState {
       portfolio.totalProjectedPriceCurrency;
   bool get swipeChipHintDismissed => chart.swipeChipHintDismissed;
   bool get priceSwipeHintDismissed => chart.priceSwipeHintDismissed;
+  bool get measureHintDismissed => chart.measureHintDismissed;
   bool get showPriceDelta => chart.showPriceDelta;
   bool get showHighLow => chart.showHighLow;
   AppState copyWith({
@@ -98,6 +99,7 @@ class AppState {
     String? totalProjectedPriceCurrency,
     bool? swipeChipHintDismissed,
     bool? priceSwipeHintDismissed,
+    bool? measureHintDismissed,
     bool? showPriceDelta,
     bool? showHighLow,
     PortfolioState? portfolio,
@@ -168,6 +170,7 @@ class AppState {
                 livePriceCadence != null ||
                 swipeChipHintDismissed != null ||
                 priceSwipeHintDismissed != null ||
+                measureHintDismissed != null ||
                 showPriceDelta != null ||
                 showHighLow != null)
             ? this.chart.copyWith(
@@ -182,6 +185,7 @@ class AppState {
                 livePriceCadence: livePriceCadence,
                 swipeChipHintDismissed: swipeChipHintDismissed,
                 priceSwipeHintDismissed: priceSwipeHintDismissed,
+                measureHintDismissed: measureHintDismissed,
                 showPriceDelta: showPriceDelta,
                 showHighLow: showHighLow,
               )

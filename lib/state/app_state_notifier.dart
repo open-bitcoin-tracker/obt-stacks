@@ -77,6 +77,7 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
   bool get showPortfolio => _state.showPortfolio;
   bool get swipeChipHintDismissed => _state.swipeChipHintDismissed;
   bool get priceSwipeHintDismissed => _state.priceSwipeHintDismissed;
+  bool get measureHintDismissed => _state.measureHintDismissed;
   bool get showChart => _state.showChart;
   bool get showPriceDelta => _state.showPriceDelta;
   bool get showHighLow => _state.showHighLow;
@@ -190,6 +191,8 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
       _update((s) => s.copyWith(swipeChipHintDismissed: true));
   void dismissPriceSwipeHint() =>
       _update((s) => s.copyWith(priceSwipeHintDismissed: true));
+  void dismissMeasureHint() =>
+      _update((s) => s.copyWith(measureHintDismissed: true));
   void setShowChart(bool value) => _update((s) => s.copyWith(showChart: value));
   void setShowPriceDelta(bool value) =>
       _update((s) => s.copyWith(showPriceDelta: value));

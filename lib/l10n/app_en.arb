@@ -628,6 +628,65 @@
   "@homeSwipeChipHint": {
     "description": "One-time hint shown below the chart range chips after the long-press hint is dismissed, teaching the swipe-to-cycle shortcut. Disappears permanently after the user swipes any chip for the first time."
   },
+  "chartMeasureHint": "Use two fingers to measure a change.",
+  "@chartMeasureHint": {
+    "description": "Hint over the bottom of the price chart while one finger touches it. Two fingers measure the price change between two points."
+  },
+  "chartChangeSince": "{change} since",
+  "@chartChangeSince": {
+    "description": "Shown after the touched point's date under the price: how far the price has moved from then until now, such as '14 March · +12% since'.",
+    "placeholders": {
+      "change": {
+        "type": "String",
+        "example": "+12%"
+      }
+    }
+  },
+  "chartMeasureMinutes": "{change} in {count, plural, =1{1 minute} other{{count} minutes}}",
+  "@chartMeasureMinutes": {
+    "description": "Price change between two touched points on the chart and the minutes between them, such as '-$18,200 (-22%) in 41 minutes'.",
+    "placeholders": {
+      "change": {
+        "type": "String",
+        "example": "-$18,200 (-22%)"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "41"
+      }
+    }
+  },
+  "chartMeasureHours": "{change} in {count, plural, =1{1 hour} other{{count} hours}}",
+  "@chartMeasureHours": {
+    "description": "Price change between two touched points on the chart and the hours between them, such as '-$18,200 (-22%) in 41 hours'.",
+    "placeholders": {
+      "change": {
+        "type": "String",
+        "example": "-$18,200 (-22%)"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "41"
+      }
+    }
+  },
+  "chartMeasureDays": "{change} in {count, plural, =1{1 day} other{{count} days}}",
+  "@chartMeasureDays": {
+    "description": "Price change between two touched points on the chart and the days between them, such as '-$18,200 (-22%) in 41 days'.",
+    "placeholders": {
+      "change": {
+        "type": "String",
+        "example": "-$18,200 (-22%)"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "41"
+      }
+    }
+  },
   "homePriceSwipeHint": "Swipe to change the currency",
   "@homePriceSwipeHint": {
     "description": "One-time hint shown in the subtitle line below the live price, teaching the horizontal swipe gesture. Trumps all other subtitle content while visible. Disappears once the user swipes and the currency changes."

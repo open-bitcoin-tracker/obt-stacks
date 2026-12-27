@@ -1,6 +1,8 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -8,6 +10,7 @@ import '../../../api/api.dart';
 import '../../../theme/theme.dart';
 import 'chart_spot_cache.dart';
 import 'chart_motion.dart';
+import 'chart_simplifier.dart';
 
 class AreaChart extends StatefulWidget {
   const AreaChart({
@@ -19,6 +22,7 @@ class AreaChart extends StatefulWidget {
     required this.logScale,
     required this.rangeKey,
     required this.onHover,
+    this.onMeasure,
     this.seriesKey = 'daily',
     this.selectionEnabled = true,
     this.formatLabel,
@@ -35,7 +39,10 @@ class AreaChart extends StatefulWidget {
   // card). Compared via `!=` in
   // didUpdateWidget; the chart never reads any semantics off it.
   final Object rangeKey;
+  // The touched point; while two fingers measure, the later of their points.
   final ValueChanged<PricePoint?> onHover;
+  // Both points while two fingers touch the chart, null once they no longer do.
+  final ValueChanged<PriceSpan?>? onMeasure;
   final Object seriesKey;
   final bool selectionEnabled;
   // Formats the prices labelled on the chart: the range's start, and its high
@@ -54,6 +61,7 @@ class AreaChart extends StatefulWidget {
 
 class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
   final ChartSpotCache _spotCache = ChartSpotCache();
+  final ChartSimplifier _simplifier = ChartSimplifier();
   List<PricePoint>? _spotsForData;
   late List<ChartSpot> _spots;
   bool? _spotsLogScale;
@@ -65,6 +73,12 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
   // the onHover callback. Updated from raw pointer events, not fl_chart's
   // touch pipeline — see the comment in build().
   int? _touchedIndex;
+
+  // The earlier point while two fingers measure; [_touchedIndex] is the later.
+  int? _measureIndex;
+
+  // Where each finger is, in the order they landed. The first two count.
+  final Map<int, Offset> _fingers = {};
 
   // Drives the orange ripple that radiates out of the dot, on the touched point
   // or resting on the latest one. Repeats while the chart is shown, unless
@@ -79,13 +93,11 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
     duration: _rippleDuration,
   );
 
-  // Horizontal room kept free on each side of the plotted range, so the start
-  // dot and the resting live dot show whole. Matches the website.
+  // Horizontal room kept on each side of the plotted range, so the start dot
+  // and the resting live dot show whole. The line runs on through the left one
+  // when there are earlier prices.
   static const double insetLeft = 14;
   static const double insetRight = 24;
-
-  // How far along the bottom the fill fades in from each plot edge.
-  static const double _fillFade = 72;
 
   // The last labels shown, kept so they can fade out in place while the curve
   // moves or the labels are turned off.
@@ -94,13 +106,20 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
   static const Duration _highLowFade = Duration(milliseconds: 250);
 
   // Pixels kept free under the range's low for its label, which the plot
-  // would otherwise clip: the dot, the gap and one line of text, lifted clear
-  // of the range's change, which rises about 15px above its pill into the
-  // chart's bottom, with the 8px it keeps from the pill.
-  static const double _lowLabelRoom = 44;
+  // would otherwise clip: the dot, the gap and one line of text.
+  static const double _lowLabelRoom = 24;
 
-  // The plot height from the last layout, used to reserve [_lowLabelRoom].
-  double? _plotHeight;
+  // The same above the range's high, whose label would otherwise crowd the
+  // range's change, which sits right above the plot.
+  static const double _highLabelRoom = 32;
+
+  // Pixels kept between the plot's top and bottom and the line left of the
+  // range's start, which would otherwise leave the plot before the screen's edge.
+  static const double _leadInRoom = 3;
+
+  // The chart's size from the last layout, used to reserve the labels' room and
+  // to tell how much of the line shows left of the range's start.
+  Size? _plotSize;
 
   @override
   void didChangeDependencies() {
@@ -126,15 +145,19 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
   }
 
   // Min/max y over spots whose x falls inside [startX, endX], with 5% padding.
-  // With [bottomRoom] pixels requested out of [height], the bottom padding
-  // grows to keep that much space under the lowest point.
+  // With [topRoom] and [bottomRoom] pixels requested out of [height], the
+  // padding grows to keep that much space over the highest point and under the
+  // lowest. The stretch from [leadStartX] to [startX] only has to stay inside
+  // the plot.
   // Spots are sorted by x, so we can scan linearly; lists are small enough.
   (double, double) _windowYFit(
     List<ChartSpot> spots,
     double startX,
     double endX, {
+    double topRoom = 0,
     double bottomRoom = 0,
     double? height,
+    double? leadStartX,
   }) {
     double? minY, maxY;
     for (final s in spots) {
@@ -149,31 +172,63 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
     }
     if (minY == maxY) maxY = minY + 1;
     final range = maxY - minY;
-    final pad = range * 0.05;
-    var bottomPad = pad;
-    if (height != null && height > bottomRoom * 2) {
-      // Solve bottomPad / (range + pad + bottomPad) * height = bottomRoom.
-      bottomPad = math.max(
-        pad,
-        bottomRoom * (range + pad) / (height - bottomRoom),
-      );
+    if (height == null || height <= (topRoom + bottomRoom) * 2) {
+      return (minY - range * 0.05, maxY + range * 0.05);
     }
-    return (minY - bottomPad, maxY + pad);
+    // What 5% of the range comes to in pixels, with as much on either side.
+    final least = height * 0.05 / 1.1;
+    final highs = [(maxY, math.max(least, topRoom))];
+    final lows = [(minY, math.max(least, bottomRoom))];
+    final lead = leadStartX == null
+        ? null
+        : _extentBetween(spots, leadStartX, startX);
+    if (lead != null) {
+      lows.add((lead.$1, _leadInRoom));
+      highs.add((lead.$2, _leadInRoom));
+    }
+    // Each high and low must keep its pixels free; whichever pair needs the
+    // most value per pixel sets the fit, and the others then have room to spare.
+    var most = 0.0, bottom = minY, top = maxY;
+    for (final (high, above) in highs) {
+      for (final (low, below) in lows) {
+        final valuePerPixel = (high - low) / (height - above - below);
+        if (valuePerPixel <= most) continue;
+        most = valuePerPixel;
+        bottom = low - below * valuePerPixel;
+        top = high + above * valuePerPixel;
+      }
+    }
+    return (bottom, top);
   }
 
-  // Maps a touch position to the nearest data point and shows the indicator
-  // there. Pixel→value mapping mirrors fl_chart's: linear over [minX, maxX]
+  // The lowest and highest the line gets between [from] and [to], both ends
+  // included even between two spots; null where there is no line.
+  static (double, double)? _extentBetween(
+    List<ChartSpot> spots,
+    double from,
+    double to,
+  ) {
+    final heights = <double>[];
+    for (var i = 0; i < spots.length && spots[i].x <= to; i++) {
+      final spot = spots[i];
+      if (spot.x >= from) {
+        heights.add(spot.y);
+      } else if (i + 1 < spots.length && spots[i + 1].x > from) {
+        final next = spots[i + 1];
+        final share = (from - spot.x) / (next.x - spot.x);
+        heights.add(spot.y + (next.y - spot.y) * share);
+      }
+    }
+    if (heights.isEmpty) return null;
+    return (heights.reduce(math.min), heights.reduce(math.max));
+  }
+
+  // The data point nearest a touch position, or null without a plot. Pixel→value mapping mirrors fl_chart's: linear over [minX, maxX]
   // across the full widget width (all titles/borders are hidden, so the plot
   // area is the whole box).
-  void _handleTouch(Offset localPosition) {
-    if (_motion.animating ||
-        !widget.selectionEnabled ||
-        _motion.scene?.rangeKey != widget.rangeKey) {
-      _clearTouch();
-      return;
-    }
+  int? _indexAt(Offset localPosition) {
     final width = (context.size?.width ?? 0) - insetLeft - insetRight;
-    if (width <= 0 || _spots.isEmpty) return;
+    if (width <= 0 || _spots.isEmpty) return null;
     final ratio = ((localPosition.dx - insetLeft) / width).clamp(0.0, 1.0);
     final x =
         widget.windowStartMs +
@@ -189,11 +244,50 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
         hi = mid;
       }
     }
-    final i = (lo > 0 && x - _spots[lo - 1].x < _spots[lo].x - x) ? lo - 1 : lo;
-    if (i == _touchedIndex) return;
-    setState(() => _touchedIndex = i);
+    return (lo > 0 && x - _spots[lo - 1].x < _spots[lo].x - x) ? lo - 1 : lo;
+  }
+
+  void _moveFinger(PointerEvent event) {
+    _fingers[event.pointer] = event.localPosition;
+    _handleTouch();
+  }
+
+  void _liftFinger(PointerEvent event) {
+    _fingers.remove(event.pointer);
+    _handleTouch();
+  }
+
+  // Shows the indicator on the point under one finger, or on both points under
+  // two, and reports them.
+  void _handleTouch() {
+    if (_fingers.isEmpty ||
+        _motion.animating ||
+        !widget.selectionEnabled ||
+        _motion.scene?.rangeKey != widget.rangeKey) {
+      _clearTouch();
+      return;
+    }
+    final touched = _fingers.values.take(2).map(_indexAt).nonNulls.toList()
+      ..sort();
+    if (touched.isEmpty) return;
+    final to = touched.last;
+    // Both fingers on one point leave nothing to measure.
+    final from = touched.first == to ? null : touched.first;
+    if (to == _touchedIndex && from == _measureIndex) return;
+    final wasMeasuring = _measureIndex != null;
+    setState(() {
+      _touchedIndex = to;
+      _measureIndex = from;
+    });
     _syncRipple();
-    if (i < widget.data.length) widget.onHover(widget.data[i]);
+    final data = widget.data;
+    if (to >= data.length) return;
+    if (from != null || wasMeasuring) {
+      widget.onMeasure?.call(
+        from == null ? null : (from: data[from], to: data[to]),
+      );
+    }
+    widget.onHover(data[to]);
   }
 
   // The dot is always shown, on the touched point or resting on the latest
@@ -213,8 +307,13 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
 
   void _clearTouch() {
     if (_touchedIndex == null) return;
-    setState(() => _touchedIndex = null);
+    final wasMeasuring = _measureIndex != null;
+    setState(() {
+      _touchedIndex = null;
+      _measureIndex = null;
+    });
     _syncRipple();
+    if (wasMeasuring) widget.onMeasure?.call(null);
     widget.onHover(null);
   }
 
@@ -268,12 +367,18 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
     if (widget.data.length < 2) return;
     final start = widget.windowStartMs.toDouble();
     final end = widget.windowEndMs.toDouble();
+    final size = _plotSize;
+    final plotWidth = size == null ? 0 : size.width - insetLeft - insetRight;
     final (bottom, top) = _windowYFit(
       _spots,
       start,
       end,
+      topRoom: widget.formatLabel != null ? _highLabelRoom : 0,
       bottomRoom: widget.formatLabel != null ? _lowLabelRoom : 0,
-      height: _plotHeight,
+      height: size?.height,
+      leadStartX: plotWidth > 0
+          ? start - insetLeft / plotWidth * (end - start)
+          : null,
     );
     _motion.update(
       ChartScene(
@@ -320,10 +425,10 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
     // has enabled: false and no touchCallback.
     return Listener(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: (e) => _handleTouch(e.localPosition),
-      onPointerMove: (e) => _handleTouch(e.localPosition),
-      onPointerUp: (_) => _clearTouch(),
-      onPointerCancel: (_) => _clearTouch(),
+      onPointerDown: _moveFinger,
+      onPointerMove: _moveFinger,
+      onPointerUp: _liftFinger,
+      onPointerCancel: _liftFinger,
       child: RawGestureDetector(
         behavior: HitTestBehavior.opaque,
         gestures: <Type, GestureRecognizerFactory>{
@@ -344,20 +449,25 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
         },
         child: LayoutBuilder(
           builder: (context, constraints) {
-            if (constraints.maxHeight.isFinite &&
-                constraints.maxHeight != _plotHeight) {
-              _plotHeight = constraints.maxHeight;
-              // The low label's room is in pixels, so the fit follows size.
-              if (widget.formatLabel != null) _updateMotion();
+            final size = constraints.biggest;
+            if (size.isFinite && size != _plotSize) {
+              _plotSize = size;
+              // The room kept free is in pixels, so the fit follows size.
+              _updateMotion();
             }
-            return _buildPlot(context, cs, color);
+            return _buildPlot(context, cs, color, constraints.maxWidth);
           },
         ),
       ),
     );
   }
 
-  Widget _buildPlot(BuildContext context, ColorScheme cs, Color color) {
+  Widget _buildPlot(
+    BuildContext context,
+    ColorScheme cs,
+    Color color,
+    double width,
+  ) {
     return AnimatedBuilder(
       animation: _motion,
       builder: (context, _) {
@@ -379,6 +489,11 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
           final i? when i < spots.length => spots[i],
           _ => null,
         };
+        final measureIndex = switch (_measureIndex) {
+          final i? when touched != null && i < spots.length => i,
+          _ => null,
+        };
+        final measured = measureIndex == null ? null : spots[measureIndex];
         final format = widget.formatLabel;
         final settled = !_motion.animating && scene.rangeKey == widget.rangeKey;
         final labels = format != null && settled
@@ -392,15 +507,28 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
             touched ??
             (settled && widget.selectionEnabled ? _restingSpot(scene) : null);
         final screenHeight = MediaQuery.sizeOf(context).height;
+        final shownIndex = touched == null ? null : selectedIndex;
         final chart = AreaChartPlot(
           spots: spots,
+          drawn: _simplifier.indicesFor(
+            spots,
+            span: camera.span,
+            width: width - insetLeft - insetRight,
+          ),
+          // Every point with a dot stays on the line.
+          pinned: [
+            ?labels?.start,
+            ?labels?.high,
+            ?labels?.low,
+            ?measureIndex,
+            ?shownIndex,
+          ],
           camera: camera,
           color: color,
-          selectedIndex: switch (selectedIndex) {
-            final i? when i < spots.length => i,
-            _ => null,
-          },
+          selectedIndex: shownIndex,
+          measureIndex: measureIndex,
           indicatorColor: cs.onSurfaceVariant,
+          leadIn: insetLeft,
           screenHeight: screenHeight,
         );
         // The ripple needs both the value→pixel mapping (this frame's
@@ -421,19 +549,13 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
                 clipBehavior: Clip.none,
                 fit: StackFit.expand,
                 children: [
-                  CustomPaint(
-                    painter: _AreaPainter(
-                      spots: spots,
-                      camera: camera,
-                      color: color,
-                      fade: _fillFade,
-                      screenHeight: screenHeight,
-                    ),
+                  // The curve reaches the screen's left edge but stops at the
+                  // plot's right one, inside the inset, where only the dot and
+                  // its waves reach. It may still rise behind the price.
+                  ClipRect(
+                    clipper: _PlotClipper(screenHeight, leadIn: insetLeft),
+                    child: chart,
                   ),
-                  // The curve stops at the plot's edges, inside the insets, but
-                  // may still rise behind the price; only the dot and its
-                  // waves reach into the insets.
-                  ClipRect(clipper: _PlotClipper(screenHeight), child: chart),
                   if (shownLabels != null)
                     Positioned.fill(
                       child: IgnorePointer(
@@ -457,6 +579,27 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
                               ),
                               textDirection: Directionality.of(context),
                             ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  // The measure's earlier point: the same dot, without waves.
+                  if (measured != null)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: _RipplePainter(
+                            spotX: measured.x,
+                            spotY: measured.y,
+                            minX: minX,
+                            maxX: maxX,
+                            minY: minY,
+                            maxY: maxY,
+                            progress: 0,
+                            showRings: false,
+                            color: cs.primary,
+                            dotFill: Colors.white,
+                            dotStroke: color,
                           ),
                         ),
                       ),
@@ -500,16 +643,18 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
 // Clip horizontally and below the plot, while allowing the curve to rise
 // behind the price. The header clips that overflow at its own outer boundary.
 class _PlotClipper extends CustomClipper<Rect> {
-  const _PlotClipper(this.screenHeight);
+  const _PlotClipper(this.screenHeight, {this.leadIn = 0});
   final double screenHeight;
+  // Pixels left of the plot that stay visible.
+  final double leadIn;
 
   @override
   Rect getClip(Size size) =>
-      Rect.fromLTRB(0, -screenHeight, size.width, size.height);
+      Rect.fromLTRB(-leadIn, -screenHeight, size.width, size.height);
 
   @override
   bool shouldReclip(_PlotClipper oldClipper) =>
-      oldClipper.screenHeight != screenHeight;
+      oldClipper.screenHeight != screenHeight || oldClipper.leadIn != leadIn;
 }
 
 // Concentric orange rings expanding out of the selected point on the chart.
@@ -567,7 +712,7 @@ class _RipplePainter extends CustomPainter {
       _dotRadius,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
+        ..strokeWidth = AreaChartPlot.lineWidth
         ..color = dotStroke,
     );
   }
@@ -664,11 +809,11 @@ class _ChartLabels {
 
 // Small dots on the range's start, high and low, each with its price centred
 // over or under it and kept at least 8px inside either edge of the plot. The
-// high reads above and the low below. The start reads on the side the curve
-// leaves free just after it, switching sides rather than running into another
-// label; when it sits level with, or right next to, the labelled high or low,
-// that label already reads about the same, so the start keeps only its dot.
-// Matches the website.
+// high reads above and the low below. The start reads as close to its dot as
+// the curve and the other labels leave room for, trying first the side the
+// curve leaves free just after it. With no room, or when it sits level with or
+// right next to the labelled high or low, whose label already reads about the
+// same, the start keeps only its dot.
 class _LabelsPainter extends CustomPainter {
   const _LabelsPainter({
     required this.labels,
@@ -693,6 +838,11 @@ class _LabelsPainter extends CustomPainter {
   // sideways counts as next to the start: two prices so close would read as
   // one price shown twice.
   static const double _startNearby = 56;
+  // How far from its dot the start label may move to clear the curve, in steps,
+  // and the space it keeps from it.
+  static const double _startMaxGap = 39;
+  static const double _startGapStep = 4;
+  static const double _curveClearance = 3;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -708,7 +858,12 @@ class _LabelsPainter extends CustomPainter {
     final dot = Paint()..color = color;
 
     // Lays out [text] for the point at [index], without painting it.
-    (TextPainter, Rect) layoutLabel(int index, String text, bool above) {
+    (TextPainter, Rect) layoutLabel(
+      int index,
+      String text,
+      bool above, [
+      double gap = _gap,
+    ]) {
       final point = toPixel(index);
       final painter = TextPainter(
         text: TextSpan(text: text, style: textStyle),
@@ -719,7 +874,7 @@ class _LabelsPainter extends CustomPainter {
       final left = maxLeft < _edgeInset
           ? (size.width - painter.width) / 2
           : (point.dx - painter.width / 2).clamp(_edgeInset, maxLeft);
-      final top = above ? point.dy - _gap - painter.height : point.dy + _gap;
+      final top = above ? point.dy - gap - painter.height : point.dy + gap;
       return (painter, Rect.fromLTWH(left, top, painter.width, painter.height));
     }
 
@@ -761,15 +916,49 @@ class _LabelsPainter extends CustomPainter {
         : low == start
         ? false
         : rise <= 0;
-    var (painter, rect) = layoutLabel(start, labels.startText, above);
-    if (high != start &&
-        low != start &&
-        extremeRects.any((other) => other.overlaps(rect))) {
-      painter.dispose();
-      (painter, rect) = layoutLabel(start, labels.startText, !above);
+    // Nothing lies beyond the range's high or low, so there the first spot does.
+    final atExtreme = high == start || low == start;
+
+    // Whether the curve runs through [area].
+    bool curveCrosses(Rect area) {
+      var from = origin;
+      for (var i = start + 1; i < spots.length; i++) {
+        if (from.dx > area.right) break;
+        final to = toPixel(i);
+        if (to.dx >= area.left) {
+          final width = to.dx - from.dx;
+          double yAt(double x) => width <= 0
+              ? to.dy
+              : from.dy + (to.dy - from.dy) * (x - from.dx) / width;
+          // The stretch of this segment within the area's sides.
+          final enter = width <= 0
+              ? from.dy
+              : yAt(math.max(from.dx, area.left));
+          final leave = yAt(math.min(to.dx, area.right));
+          if (math.max(enter, leave) >= area.top &&
+              math.min(enter, leave) <= area.bottom) {
+            return true;
+          }
+        }
+        from = to;
+      }
+      return false;
     }
-    painter.paint(canvas, rect.topLeft);
-    painter.dispose();
+
+    for (var gap = _gap; gap <= _startMaxGap; gap += _startGapStep) {
+      for (final side in [above, if (!atExtreme) !above]) {
+        final (painter, rect) = layoutLabel(start, labels.startText, side, gap);
+        final free =
+            atExtreme ||
+            (rect.top >= 0 &&
+                rect.bottom <= size.height &&
+                !extremeRects.any((other) => other.overlaps(rect)) &&
+                !curveCrosses(rect.inflate(_curveClearance)));
+        if (free) painter.paint(canvas, rect.topLeft);
+        painter.dispose();
+        if (free) return;
+      }
+    }
   }
 
   @override
@@ -818,30 +1007,49 @@ class AreaChartPlot extends StatelessWidget {
   const AreaChartPlot({
     super.key,
     required this.spots,
+    required this.drawn,
+    required this.pinned,
     required this.camera,
     required this.color,
     required this.selectedIndex,
+    required this.measureIndex,
     required this.indicatorColor,
     required this.screenHeight,
+    required this.leadIn,
   });
 
+  static const double lineWidth = 2;
+
   final List<ChartSpot> spots;
+  // Indices of the spots the line runs through, in order, and of those it must
+  // also pass through; see [ChartSimplifier].
+  final List<int> drawn;
+  final List<int> pinned;
   final ChartCamera camera;
   final Color color;
   final int? selectedIndex;
+  // The earlier point while measuring up to [selectedIndex]; the line outside
+  // the two is dimmed.
+  final int? measureIndex;
   final Color indicatorColor;
   final double screenHeight;
+  // Pixels the line runs on left of the plot, given earlier prices.
+  final double leadIn;
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
       painter: _LinePainter(
         spots: spots,
+        drawn: drawn,
+        pinned: pinned,
         camera: camera,
         color: color,
         selectedIndex: selectedIndex,
+        measureIndex: measureIndex,
         indicatorColor: indicatorColor,
         screenHeight: screenHeight,
+        leadIn: leadIn,
       ),
     );
   }
@@ -850,19 +1058,32 @@ class AreaChartPlot extends StatelessWidget {
 class _LinePainter extends CustomPainter {
   const _LinePainter({
     required this.spots,
+    required this.drawn,
+    required this.pinned,
     required this.camera,
     required this.color,
     required this.selectedIndex,
+    required this.measureIndex,
     required this.indicatorColor,
     required this.screenHeight,
+    required this.leadIn,
   });
 
   final List<ChartSpot> spots;
+  // Indices of the spots the line runs through, in order, and of those it must
+  // also pass through; see [ChartSimplifier].
+  final List<int> drawn;
+  final List<int> pinned;
   final ChartCamera camera;
   final Color color;
   final int? selectedIndex;
+  // The earlier point while measuring up to [selectedIndex]; the line outside
+  // the two is dimmed.
+  final int? measureIndex;
   final Color indicatorColor;
   final double screenHeight;
+  // Pixels the line runs on left of the plot, given earlier prices.
+  final double leadIn;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -872,181 +1093,97 @@ class _LinePainter extends CustomPainter {
     double toX(double x) => (x - camera.start) / spanX * size.width;
     double toY(double y) => (1 - (y - camera.bottom) / spanY) * size.height;
 
-    final (first, last) = _visibleSpan(spots, camera.start, camera.end);
+    final indices = SplayTreeSet.of(drawn.followedBy(pinned)).toList();
+    final line = [for (final i in indices) spots[i]];
+    final (first, last) = _visibleSpan(
+      line,
+      camera.start - leadIn / size.width * spanX,
+      camera.end,
+    );
     if (last <= first) return;
 
-    final path = Path()..moveTo(toX(spots[first].x), toY(spots[first].y));
-    for (var i = first + 1; i <= last; i++) {
-      path.lineTo(toX(spots[i].x), toY(spots[i].y));
+    void drawLine(int from, int to, Color lineColor) {
+      final path = Path()..moveTo(toX(line[from].x), toY(line[from].y));
+      for (var i = from + 1; i <= to; i++) {
+        path.lineTo(toX(line[i].x), toY(line[i].y));
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = lineColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = AreaChartPlot.lineWidth
+          ..strokeCap = StrokeCap.butt
+          ..strokeJoin = StrokeJoin.round
+          ..isAntiAlias = true,
+      );
     }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..strokeCap = StrokeCap.butt
-        ..strokeJoin = StrokeJoin.miter
-        ..isAntiAlias = true,
-    );
 
     final sel = selectedIndex;
-    if (sel != null && sel >= 0 && sel < spots.length) {
-      final dx = toX(spots[sel].x);
-      final dashPaint = Paint()
-        ..strokeWidth = 1
-        ..style = PaintingStyle.stroke
-        ..shader = ui.Gradient.linear(
-          Offset.zero,
-          Offset(0, size.height),
-          [
-            indicatorColor.withValues(alpha: 0),
-            indicatorColor,
-            indicatorColor,
-            indicatorColor.withValues(alpha: 0),
-          ],
-          const [0.0, 0.15, 0.85, 1.0],
-        );
-      const dash = 4.0;
-      const gap = 4.0;
-      final dashPath = Path();
-      var y = 0.0;
-      while (y < size.height) {
-        final endY = math.min(y + dash, size.height);
-        dashPath
-          ..moveTo(dx, y)
-          ..lineTo(dx, endY);
-        y += dash + gap;
-      }
-      canvas.drawPath(dashPath, dashPaint);
+    final from = measureIndex;
+    final measuring =
+        sel != null && from != null && from < sel && sel < spots.length;
+    if (measuring) {
+      final dimmed = color.withValues(alpha: 0.35);
+      // Both are pinned, so the line has them.
+      final start = indices.indexOf(from);
+      final end = indices.indexOf(sel);
+      if (first < start) drawLine(first, start, dimmed);
+      drawLine(start, end, color);
+      if (end < last) drawLine(end, last, dimmed);
+    } else {
+      drawLine(first, last, color);
     }
+
+    if (sel != null && sel >= 0 && sel < spots.length) {
+      _drawGuide(canvas, size, toX(spots[sel].x));
+      if (measuring) _drawGuide(canvas, size, toX(spots[from].x));
+    }
+  }
+
+  // The dashed vertical line through a touched point.
+  void _drawGuide(Canvas canvas, Size size, double dx) {
+    final dashPaint = Paint()
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke
+      ..shader = ui.Gradient.linear(
+        Offset.zero,
+        Offset(0, size.height),
+        [
+          indicatorColor.withValues(alpha: 0),
+          indicatorColor,
+          indicatorColor,
+          indicatorColor.withValues(alpha: 0),
+        ],
+        const [0.0, 0.15, 0.85, 1.0],
+      );
+    const dash = 4.0;
+    const gap = 4.0;
+    final dashPath = Path();
+    var y = 0.0;
+    while (y < size.height) {
+      final endY = math.min(y + dash, size.height);
+      dashPath
+        ..moveTo(dx, y)
+        ..lineTo(dx, endY);
+      y += dash + gap;
+    }
+    canvas.drawPath(dashPath, dashPaint);
   }
 
   @override
   bool shouldRepaint(_LinePainter old) =>
       !identical(old.spots, spots) ||
+      !identical(old.drawn, drawn) ||
+      !listEquals(old.pinned, pinned) ||
       old.camera.start != camera.start ||
       old.camera.end != camera.end ||
       old.camera.bottom != camera.bottom ||
       old.camera.top != camera.top ||
       old.color != color ||
       old.selectedIndex != selectedIndex ||
+      old.measureIndex != measureIndex ||
       old.indicatorColor != indicatorColor ||
-      old.screenHeight != screenHeight;
-}
-
-// The fill under the curve, from a soft orange under the line to nothing at the
-// bottom. Its bottom corners fade along a diagonal from where the curve meets
-// each edge to [fade] pixels inside it along the bottom, so the fill stays
-// whole under the line instead of ending in hard edges. Matches the website.
-class _AreaPainter extends CustomPainter {
-  const _AreaPainter({
-    required this.spots,
-    required this.camera,
-    required this.color,
-    required this.fade,
-    required this.screenHeight,
-  });
-
-  final List<ChartSpot> spots;
-  final ChartCamera camera;
-  final Color color;
-  final double fade;
-  // The curve may rise behind the price, so the fill is clipped only below
-  // and at the sides.
-  final double screenHeight;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final spanX = camera.end - camera.start;
-    final spanY = camera.top - camera.bottom;
-    if (spanX <= 0 || spanY <= 0 || size.isEmpty || spots.length < 2) return;
-    double toX(double x) => (x - camera.start) / spanX * size.width;
-    double toY(double y) => (1 - (y - camera.bottom) / spanY) * size.height;
-
-    // The visible stretch, plus one neighbour on each side so the path reaches
-    // both edges.
-    final (first, last) = _visibleSpan(spots, camera.start, camera.end);
-    if (last <= first) return;
-
-    final startY = toY(spots[first].y);
-    var minPixelY = startY;
-    final path = Path()..moveTo(toX(spots[first].x), startY);
-    for (var i = first + 1; i <= last; i++) {
-      final py = toY(spots[i].y);
-      if (py < minPixelY) minPixelY = py;
-      path.lineTo(toX(spots[i].x), py);
-    }
-    path
-      ..lineTo(toX(spots[last].x), size.height)
-      ..lineTo(toX(spots[first].x), size.height)
-      ..close();
-
-    // The curve's height where it meets an edge, interpolated between samples.
-    double edgeY(double px) {
-      for (var i = first + 1; i <= last; i++) {
-        final bx = toX(spots[i].x);
-        if (bx < px) continue;
-        final ax = toX(spots[i - 1].x);
-        final ay = toY(spots[i - 1].y);
-        final by = toY(spots[i].y);
-        return bx == ax ? by : ay + (by - ay) * (px - ax) / (bx - ax);
-      }
-      return toY(spots[last].y);
-    }
-
-    final layerTop = math
-        .max(-screenHeight, math.min(0.0, minPixelY))
-        .floorToDouble();
-    final bounds = Rect.fromLTRB(0, layerTop, size.width, size.height);
-    canvas.save();
-    canvas.clipRect(bounds);
-    canvas.saveLayer(bounds, Paint());
-    canvas.drawPath(
-      path,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          Offset.zero,
-          Offset(0, size.height),
-          [
-            color.withValues(alpha: 0.18),
-            color.withValues(alpha: 0.12),
-            color.withValues(alpha: 0),
-          ],
-          const [0.0, 0.6, 1.0],
-        ),
-    );
-    // Each corner fades from the corner itself (gone) to the diagonal (whole).
-    for (final (edge, inward) in [(0.0, 1.0), (size.width, -1.0)]) {
-      final top = math.min(edgeY(edge), size.height);
-      final depth = size.height - top;
-      if (depth <= 0) continue;
-      // Project the corner onto the line from (edge, top) to the bottom,
-      // [fade] pixels inwards.
-      final t = depth * depth / (fade * fade + depth * depth);
-      canvas.drawRect(
-        bounds,
-        Paint()
-          ..blendMode = BlendMode.dstOut
-          ..shader = ui.Gradient.linear(
-            Offset(edge, size.height),
-            Offset(edge + inward * fade * t, top + depth * t),
-            const [Color(0xFF000000), Color(0x00000000)],
-          ),
-      );
-    }
-    canvas.restore();
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_AreaPainter old) =>
-      !identical(old.spots, spots) ||
-      old.camera.start != camera.start ||
-      old.camera.end != camera.end ||
-      old.camera.bottom != camera.bottom ||
-      old.camera.top != camera.top ||
-      old.color != color ||
-      old.fade != fade ||
-      old.screenHeight != screenHeight;
+      old.screenHeight != screenHeight ||
+      old.leadIn != leadIn;
 }

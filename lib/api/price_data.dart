@@ -11,3 +11,6 @@ class PricePoint {
   final int t;
   final double price;
 }
+
+/// Two touched points on the chart, in time order, with the change between them.
+typedef PriceSpan = ({PricePoint from, PricePoint to});

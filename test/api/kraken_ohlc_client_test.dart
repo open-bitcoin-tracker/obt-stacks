@@ -99,28 +99,31 @@ void main() {
   });
 
   group('KrakenOhlcClient.intraday', () {
-    test('1D uses interval=15 and trims to last 96 candles', () async {
-      late Uri captured;
-      // Send 720 rows; the client should trim down to 96.
-      final rows = [
-        for (var i = 0; i < 720; i++)
-          [1700000000 + i * 900, '0', '0', '0', '${100.0 + i}', '0', '0', 0],
-      ];
-      final client = KrakenOhlcClient(
-        httpGet: (uri) async {
-          captured = uri;
-          return (statusCode: 200, body: jsonEncode(_payload(rows)));
-        },
-      );
-      final points = await client.intraday(BtcRange.d1);
-      expect(captured.queryParameters['interval'], '15');
-      expect(points, hasLength(96));
-      // Trim takes the trailing 96 — so the first kept row corresponds to index 624.
-      expect(points!.first.priceUsd, 100.0 + 624);
-      expect(points.last.priceUsd, 100.0 + 719);
-    });
+    test(
+      '1D uses interval=15 and trims to 96 candles and their lead-in',
+      () async {
+        late Uri captured;
+        // Send 720 rows; the client should trim down to 96.
+        final rows = [
+          for (var i = 0; i < 720; i++)
+            [1700000000 + i * 900, '0', '0', '0', '${100.0 + i}', '0', '0', 0],
+        ];
+        final client = KrakenOhlcClient(
+          httpGet: (uri) async {
+            captured = uri;
+            return (statusCode: 200, body: jsonEncode(_payload(rows)));
+          },
+        );
+        final points = await client.intraday(BtcRange.d1);
+        expect(captured.queryParameters['interval'], '15');
+        expect(points, hasLength(96 + 7));
+        // Trim takes the trailing 96 plus 7 — so the first kept row is index 617.
+        expect(points!.first.priceUsd, 100.0 + 617);
+        expect(points.last.priceUsd, 100.0 + 719);
+      },
+    );
 
-    test('7D trims to last 672 candles', () async {
+    test('7D trims to 672 candles and their lead-in', () async {
       // 7 × 96 = 672 candles fit under Kraken's 720-candle response cap, so
       // 7D draws a genuinely wider window than 3D (288 candles) rather than
       // collapsing onto the same ~2.5-day slice the 5-min feed used to give.
@@ -133,27 +136,30 @@ void main() {
             (statusCode: 200, body: jsonEncode(_payload(rows))),
       );
       final points = await client.intraday(BtcRange.d7);
-      expect(points, hasLength(672));
-      expect(points!.first.priceUsd, 100.0 + 48);
+      expect(points, hasLength(672 + 42));
+      expect(points!.first.priceUsd, 100.0 + 6);
     });
 
-    test('1W uses interval=60 and trims to last 168 candles', () async {
-      late Uri captured;
-      final rows = [
-        for (var i = 0; i < 720; i++)
-          [1700000000 + i * 3600, '0', '0', '0', '${200.0 + i}', '0', '0', 0],
-      ];
-      final client = KrakenOhlcClient(
-        httpGet: (uri) async {
-          captured = uri;
-          return (statusCode: 200, body: jsonEncode(_payload(rows)));
-        },
-      );
-      final points = await client.intraday(BtcRange.w1);
-      expect(captured.queryParameters['interval'], '60');
-      expect(points, hasLength(168));
-      expect(points!.first.priceUsd, 200.0 + (720 - 168));
-    });
+    test(
+      '1W uses interval=60 and trims to 168 candles and their lead-in',
+      () async {
+        late Uri captured;
+        final rows = [
+          for (var i = 0; i < 720; i++)
+            [1700000000 + i * 3600, '0', '0', '0', '${200.0 + i}', '0', '0', 0],
+        ];
+        final client = KrakenOhlcClient(
+          httpGet: (uri) async {
+            captured = uri;
+            return (statusCode: 200, body: jsonEncode(_payload(rows)));
+          },
+        );
+        final points = await client.intraday(BtcRange.w1);
+        expect(captured.queryParameters['interval'], '60');
+        expect(points, hasLength(168 + 12));
+        expect(points!.first.priceUsd, 200.0 + (720 - 168 - 12));
+      },
+    );
 
     test('1M uses interval=60 and keeps the full series', () async {
       final rows = [

@@ -45,7 +45,42 @@ class MarketHistoryRepository extends ChangeNotifier {
 
   List<HistoryPoint> get allHistory => _allHistory;
   FxHistory? get fxHistory => _fxHistory;
-  List<HistoryPoint>? intradayFor(BtcRange range) => _intraday[range];
+
+  /// The range's candles, preceded by a short lead-in where there is one; see
+  /// [OhlcWindow.startIndex] for where the range itself starts.
+  List<HistoryPoint>? intradayFor(BtcRange range) {
+    final series = _intraday[range];
+    if (range != BtcRange.m1 || series == null || series.isEmpty) return series;
+    // A month takes every candle Kraken sends, so its lead-in comes from the
+    // daily history. Memoized: the chart relies on the list's identity.
+    if (!identical(_monthSource, series) ||
+        !identical(_monthHistory, _allHistory)) {
+      _monthSource = series;
+      _monthHistory = _allHistory;
+      final leadIn = _dailyLeadIn(series.first.timeMs);
+      _month = leadIn.isEmpty
+          ? series
+          : List.unmodifiable([...leadIn, ...series]);
+    }
+    return _month;
+  }
+
+  List<HistoryPoint>? _monthSource, _monthHistory, _month;
+
+  // The daily closes from the few days before [beforeMs]. Daily points are
+  // stamped at the day's start, so each moves to its end, when it closed.
+  List<HistoryPoint> _dailyLeadIn(int beforeMs) {
+    const dayMs = 86400000;
+    final leadIn = <HistoryPoint>[];
+    for (final p in _allHistory.reversed) {
+      final closedMs = p.timeMs + dayMs;
+      if (closedMs >= beforeMs) continue;
+      if (closedMs < beforeMs - 3 * dayMs) break;
+      leadIn.add(HistoryPoint(closedMs, p.priceUsd));
+    }
+    return leadIn.reversed.toList();
+  }
+
   bool isIntradayLoading(BtcRange range) => _loading.containsKey(range);
   bool didIntradayFail(BtcRange range) => _failed.contains(range);
 
@@ -180,7 +215,8 @@ class MarketHistoryRepository extends ChangeNotifier {
       if (month != null &&
           !_failed.contains(BtcRange.m1) &&
           !isIntradayStale(BtcRange.m1)) {
-        final take = OhlcWindow.forRange(range)!.takeLast!;
+        final window = OhlcWindow.forRange(range)!;
+        final take = window.takeLast + window.leadIn;
         _intraday[range] = List.unmodifiable(
           month.skip(month.length > take ? month.length - take : 0),
         );

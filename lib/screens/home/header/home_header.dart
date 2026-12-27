@@ -131,6 +131,8 @@ class HomeHeader extends StatefulWidget {
     required this.onHover,
     required this.onRetry,
     this.onOpenConverter,
+    this.measure,
+    this.onMeasure,
   });
 
   final bool failed;
@@ -162,6 +164,9 @@ class HomeHeader extends StatefulWidget {
   final ValueChanged<PricePoint?> onHover;
   final VoidCallback onRetry;
   final VoidCallback? onOpenConverter;
+  // The two points measured on the chart, and their changes.
+  final ValueListenable<PriceSpan?>? measure;
+  final ValueChanged<PriceSpan?>? onMeasure;
   @override
   State<HomeHeader> createState() => _HomeHeaderState();
 }
@@ -174,6 +179,11 @@ class _HomeHeaderState extends State<HomeHeader> {
   // removes it.
   bool _hintTriggered = false;
 
+  // Whether the two-finger hint is showing, and whether it has had its one
+  // touch this session. It also stops for good once two fingers have measured.
+  bool _measureHintShowing = false;
+  bool _measureHintShown = false;
+
   @override
   Widget build(BuildContext context) {
     final logScale = context.select<AppStateNotifier, bool>((a) => a.logScale);
@@ -183,6 +193,19 @@ class _HomeHeaderState extends State<HomeHeader> {
     final buttonsRow = OverflowButton(onOpenConverter: widget.onOpenConverter);
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
+
+    // The change belongs to the charted range, so it hides with the chart. All
+    // starts near zero, so its change would just repeat the price.
+    final rangeChange =
+        (widget.showChart || isLandscape) &&
+            widget.range != BtcRange.all &&
+            widget.currentPrice != null
+        ? rangeChangeLabel(
+            widget.rangePct,
+            widget.rangeAbsDiff,
+            widget.currency,
+          )
+        : null;
 
     final priceRow = Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -203,6 +226,8 @@ class _HomeHeaderState extends State<HomeHeader> {
         onCurrencySwipe: widget.onCurrencySwipe,
         onDismissSwipeHint: widget.onDismissSwipeHint,
         chartColor: widget.chartColor,
+        rangeChange: rangeChange,
+        measure: widget.measure,
         trailing: buttonsRow,
       ),
     );
@@ -216,16 +241,8 @@ class _HomeHeaderState extends State<HomeHeader> {
       );
     }
 
-    // All starts near zero, so its change would just repeat the price.
     final rangeBar = RangeBar(
       range: widget.range,
-      changeLabel: widget.range != BtcRange.all && widget.currentPrice != null
-          ? rangeChangeLabel(
-              widget.rangePct,
-              widget.rangeAbsDiff,
-              widget.currency,
-            )
-          : null,
       chartColor: widget.chartColor,
       onRange: widget.onRange,
       onSettings: widget.onGraphSettingsTap,
@@ -316,7 +333,34 @@ class _HomeHeaderState extends State<HomeHeader> {
     } else {
       message = null;
     }
-    if (message == null) return const SizedBox.shrink();
+    return message == null ? _buildMeasureHint(context) : _hintBubble(message);
+  }
+
+  // While the first touch of the session lasts, says a second finger measures.
+  Widget _buildMeasureHint(BuildContext context) {
+    final dismissed = context.select<AppStateNotifier, bool>(
+      (a) => a.measureHintDismissed,
+    );
+    if (dismissed || widget.onMeasure == null) return const SizedBox.shrink();
+    return ValueListenableBuilder<PricePoint?>(
+      valueListenable: widget.hover,
+      builder: (context, touched, _) {
+        if (touched == null) {
+          if (_measureHintShowing) _measureHintShown = true;
+          _measureHintShowing = false;
+        } else if (!_measureHintShown) {
+          _measureHintShowing = true;
+        }
+        if (!_measureHintShowing) return const SizedBox.shrink();
+        // The second finger may land on the hint itself.
+        return IgnorePointer(
+          child: _hintBubble(AppLocalizations.of(context).chartMeasureHint),
+        );
+      },
+    );
+  }
+
+  Widget _hintBubble(String message) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -377,6 +421,7 @@ class _HomeHeaderState extends State<HomeHeader> {
               : OhlcWindow.forRange(widget.range)!.intervalMinutes,
           selectionEnabled: !waiting && !widget.failed,
           onHover: widget.onHover,
+          onMeasure: widget.onMeasure,
           formatLabel: !waiting && !widget.failed
               ? (price) => formatFiat(
                   price,

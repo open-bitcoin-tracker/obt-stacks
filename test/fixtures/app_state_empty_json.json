@@ -26,6 +26,7 @@
   ],
   "swipeChipHintDismissed": false,
   "priceSwipeHintDismissed": false,
+  "measureHintDismissed": false,
   "showPriceDelta": false,
   "showHighLow": true
 }

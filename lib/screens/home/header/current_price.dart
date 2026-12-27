@@ -29,6 +29,8 @@ class CurrentPrice extends StatefulWidget {
     required this.onCurrencySwipe,
     required this.onDismissSwipeHint,
     required this.chartColor,
+    this.rangeChange,
+    this.measure,
     this.trailing,
   });
 
@@ -46,6 +48,10 @@ class CurrentPrice extends StatefulWidget {
   final ValueChanged<int> onCurrencySwipe;
   final VoidCallback onDismissSwipeHint;
   final Color chartColor;
+  // The range's change, shown under the price; null shows none.
+  final String? rangeChange;
+  // The two points measured on the chart, or null while it isn't measuring.
+  final ValueListenable<PriceSpan?>? measure;
   final Widget? trailing;
 
   @override
@@ -250,13 +256,19 @@ class _CurrentPriceState extends State<CurrentPrice>
       priceStyle,
       MediaQuery.textScalerOf(context),
     ).height;
-    return ValueListenableBuilder<PricePoint?>(
-      valueListenable: widget.hover,
-      builder: (context, h, _) {
-        final displayPrice = h?.price ?? (_renderedPrice ?? widget.price);
-        final hoverLabel = h != null
-            ? _formatHoverLabel(h.t, widget.range)
-            : null;
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.hover, widget.measure]),
+      builder: (context, _) {
+        final h = widget.hover.value;
+        final span = widget.measure?.value;
+        final livePrice = _renderedPrice ?? widget.price;
+        final displayPrice = h?.price ?? livePrice;
+        final l10n = AppLocalizations.of(context);
+        final hoverLabel = h == null
+            ? null
+            : span != null
+            ? _formatMeasure(span, widget.currency, l10n)
+            : _formatTouched(h, livePrice, widget.range, l10n);
         // Hide the delta while the user scrubs the chart — the subtitle shows
         // the hover timestamp instead. Also respect the user setting.
         final showDeltaSetting = context.select<AppStateNotifier, bool>(
@@ -390,6 +402,7 @@ class _CurrentPriceState extends State<CurrentPrice>
                 opacity: displayPrice != null ? 1.0 : 0.0,
                 child: _PriceSubtitle(
                   hoverLabel: hoverLabel,
+                  rangeChange: widget.rangeChange,
                   deltaValue: showDelta ? _deltaValue : null,
                   currency: widget.currency,
                   fade: _deltaFade,
@@ -404,13 +417,15 @@ class _CurrentPriceState extends State<CurrentPrice>
   }
 }
 
-/// Subtitle line below the live price. Shows the hover timestamp while the
-/// user scrubs the chart, the signed price delta when a tick arrives, or an
-/// empty line so the column height stays stable. The range's change sits above
-/// the selected range pill instead (see [rangeChangeLabel]).
+/// Subtitle line below the live price. While the user touches the chart, shows
+/// the touched time and the change since, or the change between two touched
+/// points; otherwise the range's change, joined by the signed
+/// price delta when a tick arrives. With nothing to show it keeps an empty line
+/// so the column height stays stable.
 class _PriceSubtitle extends StatelessWidget {
   const _PriceSubtitle({
     required this.hoverLabel,
+    required this.rangeChange,
     required this.deltaValue,
     required this.currency,
     required this.fade,
@@ -418,6 +433,7 @@ class _PriceSubtitle extends StatelessWidget {
   });
 
   final String? hoverLabel;
+  final String? rangeChange;
   final double? deltaValue;
   final Currency currency;
   final Animation<double> fade;
@@ -437,7 +453,12 @@ class _PriceSubtitle extends StatelessWidget {
       );
     }
     if (hoverLabel != null) {
-      return Text(hoverLabel!, style: baseStyle);
+      return Text(
+        hoverLabel!,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
     }
 
     Widget? deltaWidget;
@@ -458,6 +479,24 @@ class _PriceSubtitle extends StatelessWidget {
             child: Text(body, style: baseStyle.copyWith(color: color)),
           );
         },
+      );
+    }
+
+    if (rangeChange != null) {
+      final label = Text(
+        rangeChange!,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
+      if (deltaWidget == null) return label;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: label),
+          const SizedBox(width: 8),
+          deltaWidget,
+        ],
       );
     }
 
@@ -483,7 +522,7 @@ final Map<(String, String?), DateFormat> _dateFormats = {};
 DateFormat _dateFormat(String skeleton, DateFormat Function() create) =>
     _dateFormats[(skeleton, Intl.defaultLocale)] ??= create();
 
-/// The range's change as shown above the selected range pill, such as
+/// The range's change as shown under the live price, such as
 /// "-$11,623 (-20%)"; null when there is neither part to show.
 String? rangeChangeLabel(double? pct, double? absDiff, Currency currency) {
   final absPart = absDiff != null ? _formatRangeAbsDiff(absDiff, currency) : '';
@@ -523,6 +562,41 @@ int _pow10(int n) {
     v *= 10;
   }
   return v;
+}
+
+/// The touched point's time and how far the price has moved since, such as
+/// "14 March · +12% since". The latest point has nothing after it to compare.
+String _formatTouched(
+  PricePoint point,
+  double? livePrice,
+  BtcRange range,
+  AppLocalizations l10n,
+) {
+  final time = _formatHoverLabel(point.t, range);
+  if (livePrice == null || point.price <= 0 || livePrice == point.price) {
+    return time;
+  }
+  final pct = (livePrice / point.price - 1) * 100;
+  return '$time · ${l10n.chartChangeSince(_formatRangePct(pct))}';
+}
+
+/// The change between two measured points and the time between them, such as
+/// "-$18,200 (-22%) in 41 days".
+String _formatMeasure(
+  PriceSpan span,
+  Currency currency,
+  AppLocalizations l10n,
+) {
+  final diff = span.to.price - span.from.price;
+  final pct = span.from.price > 0 ? diff / span.from.price * 100 : null;
+  final change = rangeChangeLabel(pct, diff, currency)!;
+  final time = Duration(milliseconds: span.to.t - span.from.t);
+  if (time.inMinutes < 60) {
+    return l10n.chartMeasureMinutes(change, time.inMinutes);
+  }
+  final hours = (time.inMinutes / 60).round();
+  if (hours < 48) return l10n.chartMeasureHours(change, hours);
+  return l10n.chartMeasureDays(change, (hours / 24).round());
 }
 
 String _formatHoverLabel(int ms, BtcRange range) {
