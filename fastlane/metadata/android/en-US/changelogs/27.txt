@@ -1,0 +1,5 @@
+- Touch the price chart to see the change since that point, or use two fingers to measure the change between two points.
+- The range's price change is back under the live price.
+- The chart's line runs on to the left edge of the screen when there are earlier prices.
+- A cleaner chart: a slightly thicker line without shading, and smoother long ranges.
+- The range's start price stays clear of the line.
