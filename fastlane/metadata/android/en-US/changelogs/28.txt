@@ -1,0 +1,2 @@
+- The app now tells you when a new version is out, with a banner on the home screen and a link in About.
+- It asks GitHub for the latest release at most every 12 hours, only when you open the app. Nothing about you or your holdings is sent.
