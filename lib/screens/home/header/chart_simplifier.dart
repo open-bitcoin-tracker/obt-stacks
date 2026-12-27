@@ -10,8 +10,9 @@ import 'chart_spot_cache.dart';
 /// most from its neighbours (largest-triangle-three-buckets), which preserves
 /// peaks and dips. Ranges with room for every price keep them all.
 class ChartSimplifier {
-  /// Horizontal pixels that share one price.
-  static const double _pixelsPerPoint = 2;
+  /// Horizontal pixels that share one price. Wider than the line itself, so
+  /// sharp swings don't run together.
+  static const double _pixelsPerPoint = 4;
 
   List<ChartSpot>? _spots;
   double? _bucket;

@@ -6,15 +6,15 @@ import 'package:open_bitcoin_tracker/screens/home/header/chart_spot_cache.dart';
 
 void main() {
   test('a range with room for every price keeps them all', () {
-    final spots = [for (var i = 0; i < 96; i++) ChartSpot(i * 900000.0, i % 7)];
+    final spots = [for (var i = 0; i < 60; i++) ChartSpot(i * 900000.0, i % 7)];
     expect(
-      ChartSimplifier().indicesFor(spots, span: 95 * 900000, width: 360),
-      List.generate(96, (i) => i),
+      ChartSimplifier().indicesFor(spots, span: 59 * 900000, width: 360),
+      List.generate(60, (i) => i),
     );
   });
 
   test(
-    'a long range keeps about a price every two pixels, spikes included',
+    'a long range keeps about a price every four pixels, spikes included',
     () {
       final spots = [
         for (var i = 0; i < 6000; i++)
@@ -32,7 +32,7 @@ void main() {
         span: 5999 * 86400000,
         width: 360,
       );
-      expect(kept.length, inInclusiveRange(140, 230));
+      expect(kept.length, inInclusiveRange(70, 115));
       expect(kept.first, 0);
       expect(kept.last, 5999);
       expect(kept, containsAll([1234, 4321]));
