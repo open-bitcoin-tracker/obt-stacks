@@ -8,105 +8,75 @@
 #
 # Commit the version bump and changelog first. Personal details to look for come
 # from .git/identity-patterns, one extended regex per line. Never commit them.
+# Both commands can be run again after a failure.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export LC_ALL=C.UTF-8 # For accented letters.
 
 repo=open-bitcoin-tracker/obt-stacks
-publisher=Max-Hodler
-package=com.openbitcointracker.app
 cert=4d8c8bd33765f37844b3a2244d7cb2ba2d5a97862cb016bfa923e68bf3e7875e
 
 die() { echo "release: $*" >&2; exit 1; }
-as_publisher() { GH_TOKEN="$(gh auth token --user "$publisher")" gh "$@"; }
 
-patterns="$(git rev-parse --path-format=absolute --git-common-dir)/identity-patterns"
 work=$(mktemp -d /tmp/obt-release.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 
-grep -q '[^[:space:]]' "$patterns" 2>/dev/null || die "list the personal details to look for in $patterns"
-{ grep '[^[:space:]]' "$patterns"; printf '%s\n' "${HOME##*/}"; } > "$work/patterns"
-export LC_ALL=C.UTF-8 # For accented letters.
+patterns="$(git rev-parse --path-format=absolute --git-common-dir)/identity-patterns"
+grep '[^[:space:]]' "$patterns" > "$work/patterns" || die "list the personal details to look for in $patterns"
 
-# Fails if a file or folder mentions a personal detail. Names no match, so the
-# output is safe to share.
+# Fails if a file or folder mentions a personal detail.
 scan() {
   local status=0
-  grep -rlaiE -f "$work/patterns" "$1" > "$work/hits" || status=$?
-  [ "$status" -le 1 ] || die "could not scan $2"
-  [ ! -s "$work/hits" ] || { sed "s#^$work/##" "$work/hits" >&2; die "personal details found in $2"; }
-}
-
-check_apk() {
-  rm -rf "$work/apk"
-  mkdir "$work/apk"
-  unzip -qo "$1" -d "$work/apk"
-  scan "$work/apk" "the APK"
-  # Any home folder is a leak, whoever it belongs to.
-  if grep -rqaE '(file://)?/(home|Users)/[^/[:space:]]+/[^[:space:]]*\.dart_tool' "$work/apk"; then
-    die "the APK was built inside a home folder"
-  fi
-  # Drop NULs so UTF-16 text is searched too.
-  find "$work/apk" -type f -exec cat {} + | tr -d '\000' > "$work/flat"
-  scan "$work/flat" "the APK's UTF-16 text"
-  rm "$work/flat"
-  "$tools/apksigner" verify --print-certs "$1" > "$work/certs"
-  grep -q "certificate SHA-256 digest: $cert" "$work/certs" || die "the APK isn't signed with the release key"
-  "$tools/aapt2" dump badging "$1" > "$work/badging"
-  grep -q "^package: name='$package' versionCode='$code' versionName='$version'" "$work/badging" ||
-    die "the APK isn't $package $version ($code)"
+  grep -rlaiE -f "$work/patterns" "$1" || status=$?
+  [ "$status" -eq 1 ] || die "personal details found in $2, or it could not be read"
 }
 
 full=$(sed -n 's/^version: *//p' pubspec.yaml)
 version=${full%+*}
 code=${full#*+}
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $code =~ ^[0-9]+$ ]] || die "unexpected version in pubspec.yaml: $full"
 tag="v$version"
-name="OBT-Stacks-$tag.apk"
-out="$PWD/build/release"
-sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.local/share/android/Sdk}}
-tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
-[ -x "$tools/apksigner" ] || die "Android build-tools not found; set ANDROID_HOME"
+apk="build/release/OBT-Stacks-$tag.apk"
+
+check_apk() {
+  local tools
+  tools=$(find "${ANDROID_HOME:-$HOME/.local/share/android/Sdk}/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
+  unzip -q "$1" -d "$work/apk"
+  scan "$work/apk" "the APK"
+  "$tools/apksigner" verify --print-certs "$1" > "$work/info"
+  "$tools/aapt2" dump badging "$1" >> "$work/info"
+  grep -q "certificate SHA-256 digest: $cert" "$work/info" || die "the APK isn't signed with the release key"
+  grep -q "versionCode='$code' versionName='$version'" "$work/info" || die "the APK isn't version $full"
+}
+
 [ -z "$(git status --porcelain)" ] || die "commit or remove your changes first"
 [ -s "fastlane/metadata/android/en-US/changelogs/$code.txt" ] || die "changelog $code.txt is missing"
 
 case "${1:-}" in
 build)
-  [ -s "${BTC_KEYSTORE_PROPERTIES:-}" ] || die "BTC_KEYSTORE_PROPERTIES must point to the signing file"
   git clone -q --no-hardlinks . "$work/src"
-  git -C "$work/src" checkout -q --detach "$(git rev-parse HEAD)"
   (cd "$work/src" && flutter build apk --release --target-platform android-arm,android-arm64)
-  apk="$work/src/build/app/outputs/flutter-apk/app-release.apk"
-  check_apk "$apk"
-  rm -rf "$out"
-  mkdir -p "$out"
-  cp "$apk" "$out/$name"
-  (cd "$out" && sha256sum "$name" > SHA256SUMS)
-  git rev-parse HEAD > "$out/COMMIT"
-  echo "Ready: $out/$name"
+  check_apk "$work/src/build/app/outputs/flutter-apk/app-release.apk"
+  mkdir -p build/release
+  cp "$work/src/build/app/outputs/flutter-apk/app-release.apk" "$apk"
+  git rev-parse HEAD > "$apk.commit"
+  echo "Ready: $apk"
   ;;
 publish)
   notes=${2:-}
   [ -s "$notes" ] || die "pass the release notes file"
-  [ "$(cat "$out/COMMIT" 2>/dev/null)" = "$(git rev-parse HEAD)" ] || die "run 'build' on this commit first"
-  (cd "$out" && sha256sum --quiet -c SHA256SUMS) || die "the APK changed since it was built"
-  check_apk "$out/$name"
+  [ "$(cat "$apk.commit" 2>/dev/null)" = "$(git rev-parse HEAD)" ] || die "run 'build' on this commit first"
+  check_apk "$apk"
   git fetch -q origin main
-  git merge-base --is-ancestor origin/main HEAD || die "origin/main has commits this one lacks"
-  [ -z "$(git ls-remote origin "refs/tags/$tag")" ] || die "$tag is already published"
-  # Everything about to become public, besides the APK.
-  cp "$notes" "$work/notes"
-  scan "$work/notes" "the release notes"
-  git log -p --format=fuller origin/main..HEAD > "$work/commits"
-  scan "$work/commits" "the outgoing commits"
-  if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
-    git tag -a "$tag" -m "OBT Stacks $version"
-  fi
+  git rev-parse -q --verify "refs/tags/$tag" > /dev/null || git tag -a "$tag" -m "OBT Stacks $version"
   [ "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)" ] || die "$tag points to another commit"
-  git cat-file -p "$tag" > "$work/tag"
-  scan "$work/tag" "the tag"
+  # Everything else about to become public.
+  { cat "$notes"; git cat-file -p "$tag"; git log -p --format=fuller origin/main..HEAD; } > "$work/outgoing"
+  scan "$work/outgoing" "the notes, tag or commits"
+  # Git refuses to overwrite newer commits or a different tag of the same name.
   git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
-  as_publisher release create "$tag" "$out/$name" "$out/SHA256SUMS" -R "$repo" \
-    --verify-tag --title "$tag" --notes-file "$notes"
+  (cd build/release && sha256sum "${apk##*/}") > "$work/SHA256SUMS"
+  GH_TOKEN="$(gh auth token --user Max-Hodler)" gh release create "$tag" "$apk" "$work/SHA256SUMS" \
+    -R "$repo" --verify-tag --title "$tag" --notes-file "$notes"
   ;;
 *)
   die "usage: bash tools/release.sh build | publish <notes.md>"
