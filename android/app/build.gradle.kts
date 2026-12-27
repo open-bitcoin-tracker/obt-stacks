@@ -117,6 +117,24 @@ android {
     }
 }
 
+// Flutter writes the project's absolute path into libapp.so, so an official APK
+// built inside a home folder exposes the maintainer's name. Release-signed builds
+// must come from tools/release.sh, which builds in a neutral folder.
+if (hasReleaseKeystore) {
+    gradle.taskGraph.whenReady {
+        val signsRelease = allTasks.any {
+            it.project == project && (it.name == "packageRelease" || it.name == "bundleRelease")
+        }
+        val home = File(System.getProperty("user.home")).canonicalFile
+        if (signsRelease && rootProject.projectDir.canonicalFile.startsWith(home)) {
+            throw GradleException(
+                "Release-signed builds inside your home folder would expose its name. " +
+                    "Use tools/release.sh, or unset BTC_KEYSTORE_PROPERTIES for a local debug-signed build."
+            )
+        }
+    }
+}
+
 flutter {
     source = "../.."
 }

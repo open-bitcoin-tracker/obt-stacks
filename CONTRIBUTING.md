@@ -31,13 +31,24 @@ The script installs dependencies, checks Dart formatting, runs static analysis, 
 
 ```bash
 flutter build apk --debug
-flutter build apk --release --target-platform android-arm,android-arm64
-flutter build appbundle --release --target-platform android-arm,android-arm64
+BTC_KEYSTORE_PROPERTIES= flutter build apk --release --target-platform android-arm,android-arm64
+BTC_KEYSTORE_PROPERTIES= flutter build appbundle --release --target-platform android-arm,android-arm64
 ```
 
 APKs land in `build/app/outputs/flutter-apk/`; the release bundle lands in `build/app/outputs/bundle/release/`. Release Gradle configuration targets ARM ABIs; pass the matching Flutter target flag above. For an arm64-only device, use `--target-platform android-arm64`.
 
-For signed release builds, set `BTC_KEYSTORE_PROPERTIES` to an external properties file containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. Keep signing files and secrets outside version control. Without a valid configuration, Gradle falls back to debug signing; do not distribute that build as an official release.
+These release builds are debug-signed, for local testing only. For official ones, set `BTC_KEYSTORE_PROPERTIES` to an external properties file containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. Keep signing files and secrets outside version control. Without a valid configuration, Gradle falls back to debug signing; do not distribute that build as an official release.
+
+### Publishing a release
+
+**Publish only with `tools/release.sh`.** Flutter writes the build folder's path into the APK, so one built in a normal working copy exposes the maintainer's home folder name. Release-signed builds inside a home folder fail for that reason.
+
+1. Set the new version in `pubspec.yaml`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`, and commit both.
+2. Run `bash tools/release.sh build`. It builds the commit in a neutral folder, checks the APK for personal details, and verifies its signing key and version.
+3. Test `build/release/OBT-Stacks-vX.Y.Z.apk` on a device.
+4. Run `bash tools/release.sh publish <notes.md>`. It repeats the checks, scans the notes and outgoing commits, pushes `main` and the tag, and creates the GitHub release.
+
+The personal details to look for are listed in `.git/identity-patterns`, one regular expression per line. The script won't run without that file; never commit its contents.
 
 ### Update notices
 
