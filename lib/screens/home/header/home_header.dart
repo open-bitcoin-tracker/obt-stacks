@@ -4,7 +4,6 @@ import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
 import '../../../api/api.dart';
-import '../../../api/ohlc_window.dart';
 import '../../../data/data.dart' hide Stack;
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../state/state.dart';
@@ -416,9 +415,6 @@ class _HomeHeaderState extends State<HomeHeader> {
           color: widget.chartColor,
           logScale: logScale,
           rangeKey: widget.range,
-          seriesKey: widget.usesAllHistory
-              ? 'daily'
-              : OhlcWindow.forRange(widget.range)!.intervalMinutes,
           selectionEnabled: !waiting && !widget.failed,
           onHover: widget.onHover,
           onMeasure: widget.onMeasure,

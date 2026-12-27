@@ -205,9 +205,11 @@ void main() {
     final finger = await tester.startGesture(const Offset(150, 100));
     await tester.pump();
     final plot = tester.widget<AreaChartPlot>(find.byType(AreaChartPlot));
-    expect(plot.drawn.length, lessThan(400));
+    expect(plot.line.length, lessThan(400));
     // The start, the first high (104) and low (100) after it, and the touch.
-    expect(plot.pinned, [1001, 1004, 1005, plot.selectedIndex]);
+    for (final index in [1001, 1004, 1005, plot.selectedIndex!]) {
+      expect(plot.line, contains(plot.spots[index]));
+    }
     await finger.up();
     await tester.pump();
   });

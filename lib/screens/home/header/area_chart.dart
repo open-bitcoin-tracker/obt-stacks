@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../../../api/api.dart';
 import '../../../theme/theme.dart';
 import 'chart_spot_cache.dart';
+import 'line_morph.dart';
 import 'chart_motion.dart';
 import 'chart_simplifier.dart';
 
@@ -23,7 +24,6 @@ class AreaChart extends StatefulWidget {
     required this.rangeKey,
     required this.onHover,
     this.onMeasure,
-    this.seriesKey = 'daily',
     this.selectionEnabled = true,
     this.formatLabel,
     this.showHighLow = false,
@@ -43,7 +43,6 @@ class AreaChart extends StatefulWidget {
   final ValueChanged<PricePoint?> onHover;
   // Both points while two fingers touch the chart, null once they no longer do.
   final ValueChanged<PriceSpan?>? onMeasure;
-  final Object seriesKey;
   final bool selectionEnabled;
   // Formats the prices labelled on the chart: the range's start, and its high
   // and low when [showHighLow] is on. Null hides every label.
@@ -62,6 +61,7 @@ class AreaChart extends StatefulWidget {
 class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
   final ChartSpotCache _spotCache = ChartSpotCache();
   final ChartSimplifier _simplifier = ChartSimplifier();
+  final LineMorph _morph = LineMorph();
   List<PricePoint>? _spotsForData;
   late List<ChartSpot> _spots;
   bool? _spotsLogScale;
@@ -69,9 +69,9 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
   bool _reduceMotion = false;
 
   // Index into _spots/data of the point under the user's finger, or null when
-  // not touching. Drives both the visual indicator (showingIndicators) and
-  // the onHover callback. Updated from raw pointer events, not fl_chart's
-  // touch pipeline — see the comment in build().
+  // not touching. Drives both the visual indicator and the
+  // onHover callback. Updated from raw pointer events; see the
+  // comment in build().
   int? _touchedIndex;
 
   // The earlier point while two fingers measure; [_touchedIndex] is the later.
@@ -223,9 +223,8 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
     return (heights.reduce(math.min), heights.reduce(math.max));
   }
 
-  // The data point nearest a touch position, or null without a plot. Pixel→value mapping mirrors fl_chart's: linear over [minX, maxX]
-  // across the full widget width (all titles/borders are hidden, so the plot
-  // area is the whole box).
+  // The data point nearest a touch position, or null without a plot. Pixels map
+  // linearly to the window across the widget's width, less its insets.
   int? _indexAt(Offset localPosition) {
     final width = (context.size?.width ?? 0) - insetLeft - insetRight;
     if (width <= 0 || _spots.isEmpty) return null;
@@ -317,10 +316,10 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
     widget.onHover(null);
   }
 
-  // The range's start, and its highest and lowest prices (preferring the
-  // earliest of equal values), inside the settled scene's window. Null without
-  // a range to label.
-  _ChartLabels? _findLabels(ChartScene scene, String Function(double) format) {
+  // The points to label: the range's start, and its highest and lowest prices
+  // (preferring the earliest of equal values), inside the scene's window. Null
+  // without a range to label.
+  ({int start, int? high, int? low})? _findMarks(ChartScene scene) {
     final spots = scene.spots;
     final data = widget.data;
     if (!identical(spots, _spots) || spots.length != data.length) return null;
@@ -337,15 +336,10 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
     }
     if (start == null || end == null || start == end) return null;
     final extremes = widget.showHighLow && high != low;
-    return _ChartLabels(
-      camera: camera,
-      spots: spots,
+    return (
       start: start,
-      startText: format(data[start].price),
       high: extremes ? high : null,
       low: extremes ? low : null,
-      highText: extremes ? format(data[high!].price) : '',
-      lowText: extremes ? format(data[low!].price) : '',
     );
   }
 
@@ -386,7 +380,6 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
         camera: ChartCamera(start, end, bottom, top),
         logScale: widget.logScale,
         rangeKey: widget.rangeKey,
-        seriesKey: widget.seriesKey,
       ),
       immediate: _reduceMotion,
     );
@@ -408,21 +401,13 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
     final cs = Theme.of(context).colorScheme;
     final color = widget.color;
 
-    // Scrubbing is deliberately NOT done through fl_chart's touch pipeline.
-    // Its internal PanGestureRecognizer needs kPanSlop (~2× kTouchSlop) of
-    // travel to claim the gesture, so any single-axis drag recognizer in the
-    // arena — an ancestor scrollable, or our own spoilers below — beats it to
-    // the claim and fl_chart gets a cancel: the indicator appeared on
-    // touch-down and then vanished the moment the finger actually moved.
-    //
-    // Instead, the Listener reads raw pointer events (which bypass the
-    // gesture arena entirely, so nobody can steal them), maps the finger to
-    // the nearest data point, and drives the indicator via showingIndicators.
+    // Scrubbing deliberately avoids gesture recognizers, which can lose a drag
+    // to an ancestor scrollable. The Listener reads raw pointer events (which
+    // bypass the gesture arena entirely, so nobody can steal them) and maps
+    // the finger to the nearest data point.
     // The no-op drag recognizer pair below stays purely as an arena spoiler:
     // it claims drags that start on the chart so ancestor scrollables (the
     // vertical CustomScrollView) don't scroll the page while the user scrubs.
-    // fl_chart itself registers no recognizers here because lineTouchData
-    // has enabled: false and no touchCallback.
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: _moveFinger,
@@ -479,8 +464,8 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
         final minY = camera.bottom;
         final maxY = camera.top;
         final spots = scene.spots;
-        // Value-space coordinates of the dot fl_chart is painting for the
-        // touched point, used to position the ripple overlay. Null when not
+        // Value-space coordinates of the touched point, used to position its
+        // dot and waves. Null when not
         // scrubbing or the index is out of range for the current curve.
         final selectedIndex = _motion.animating || !widget.selectionEnabled
             ? null
@@ -496,10 +481,25 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
         final measured = measureIndex == null ? null : spots[measureIndex];
         final format = widget.formatLabel;
         final settled = !_motion.animating && scene.rangeKey == widget.rangeKey;
-        final labels = format != null && settled
-            ? _findLabels(scene, format)
-            : null;
-        if (labels != null) _labels = labels;
+        // Only worked out when needed: at rest, and once per zoom.
+        late final marks = format == null
+            ? null
+            : _findMarks(_motion.destination!);
+        final labelled = settled && marks != null;
+        if (labelled) {
+          String textAt(int? index) =>
+              index == null ? '' : format!(widget.data[index].price);
+          _labels = _ChartLabels(
+            camera: camera,
+            spots: spots,
+            start: marks.start,
+            startText: textAt(marks.start),
+            high: marks.high,
+            low: marks.low,
+            highText: textAt(marks.high),
+            lowText: textAt(marks.low),
+          );
+        }
         final shownLabels = _labels;
         // The dot sits on the touched point, or rests on the latest one; it
         // waits while the curve moves so it never trails behind it.
@@ -508,21 +508,32 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
             (settled && widget.selectionEnabled ? _restingSpot(scene) : null);
         final screenHeight = MediaQuery.sizeOf(context).height;
         final shownIndex = touched == null ? null : selectedIndex;
+        final plotWidth = width - insetLeft - insetRight;
+        List<ChartSpot> settle(ChartScene destination) {
+          final spots = destination.spots;
+          final line = [
+            for (final i in SplayTreeSet.of([
+              ..._simplifier.indicesFor(
+                spots,
+                span: destination.camera.span,
+                width: plotWidth,
+              ),
+              // Every point with a dot stays on the line.
+              ?marks?.start,
+              ?marks?.high,
+              ?marks?.low,
+              ?measureIndex,
+              ?shownIndex,
+            ]))
+              spots[i],
+          ];
+          final lead = plotWidth > 0 ? insetLeft / plotWidth : 0.0;
+          return _visibleLine(line, destination.camera, lead);
+        }
+
         final chart = AreaChartPlot(
           spots: spots,
-          drawn: _simplifier.indicesFor(
-            spots,
-            span: camera.span,
-            width: width - insetLeft - insetRight,
-          ),
-          // Every point with a dot stays on the line.
-          pinned: [
-            ?labels?.start,
-            ?labels?.high,
-            ?labels?.low,
-            ?measureIndex,
-            ?shownIndex,
-          ],
+          line: _morph.next(_motion, settle),
           camera: camera,
           color: color,
           selectedIndex: shownIndex,
@@ -560,7 +571,7 @@ class _AreaChartState extends State<AreaChart> with TickerProviderStateMixin {
                     Positioned.fill(
                       child: IgnorePointer(
                         child: AnimatedOpacity(
-                          opacity: labels != null ? 1 : 0,
+                          opacity: labelled ? 1 : 0,
                           duration: _reduceMotion
                               ? Duration.zero
                               : _highLowFade,
@@ -676,8 +687,7 @@ class _RipplePainter extends CustomPainter {
   });
 
   // Value-space position of the dot and the visible value window, used to map
-  // the spot to a pixel offset the same way fl_chart lays out the plot area
-  // (the whole box, since all titles/borders are hidden).
+  // the spot to a pixel offset the same way the line is drawn.
   final double spotX;
   final double spotY;
   final double minX;
@@ -969,6 +979,19 @@ class _LabelsPainter extends CustomPainter {
       old.textDirection != textDirection;
 }
 
+/// The part of [line] a camera at rest shows, [lead] being the share of its span
+/// left of the plot. A zoom has no use for the rest, which was never on screen.
+List<ChartSpot> _visibleLine(
+  List<ChartSpot> line,
+  ChartCamera camera,
+  double lead,
+) {
+  if (line.isEmpty) return line;
+  final start = camera.start - lead * camera.span;
+  final (first, last) = _visibleSpan(line, start, camera.end);
+  return line.sublist(first, last + 1);
+}
+
 /// Returns `(first, last)` indices into sorted [spots] covering
 /// `[start, end]` plus one neighbor on each side when available.
 (int, int) _visibleSpan(List<ChartSpot> spots, double start, double end) {
@@ -1002,13 +1025,12 @@ class _LabelsPainter extends CustomPainter {
   return (first, last);
 }
 
-/// Custom line-plot surface replacing `fl_chart`'s `LineChart`.
+/// The price line, and the guides through touched points.
 class AreaChartPlot extends StatelessWidget {
   const AreaChartPlot({
     super.key,
     required this.spots,
-    required this.drawn,
-    required this.pinned,
+    required this.line,
     required this.camera,
     required this.color,
     required this.selectedIndex,
@@ -1021,10 +1043,9 @@ class AreaChartPlot extends StatelessWidget {
   static const double lineWidth = 3;
 
   final List<ChartSpot> spots;
-  // Indices of the spots the line runs through, in order, and of those it must
-  // also pass through; see [ChartSimplifier].
-  final List<int> drawn;
-  final List<int> pinned;
+  // The points the line runs through: some of [spots] at rest, and a blend of
+  // two ranges' lines while zooming. See [ChartSimplifier] and [LineMorph].
+  final List<ChartSpot> line;
   final ChartCamera camera;
   final Color color;
   final int? selectedIndex;
@@ -1041,8 +1062,7 @@ class AreaChartPlot extends StatelessWidget {
     return CustomPaint(
       painter: _LinePainter(
         spots: spots,
-        drawn: drawn,
-        pinned: pinned,
+        line: line,
         camera: camera,
         color: color,
         selectedIndex: selectedIndex,
@@ -1058,8 +1078,7 @@ class AreaChartPlot extends StatelessWidget {
 class _LinePainter extends CustomPainter {
   const _LinePainter({
     required this.spots,
-    required this.drawn,
-    required this.pinned,
+    required this.line,
     required this.camera,
     required this.color,
     required this.selectedIndex,
@@ -1070,10 +1089,9 @@ class _LinePainter extends CustomPainter {
   });
 
   final List<ChartSpot> spots;
-  // Indices of the spots the line runs through, in order, and of those it must
-  // also pass through; see [ChartSimplifier].
-  final List<int> drawn;
-  final List<int> pinned;
+  // The points the line runs through: some of [spots] at rest, and a blend of
+  // two ranges' lines while zooming. See [ChartSimplifier] and [LineMorph].
+  final List<ChartSpot> line;
   final ChartCamera camera;
   final Color color;
   final int? selectedIndex;
@@ -1089,12 +1107,11 @@ class _LinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final spanX = camera.end - camera.start;
     final spanY = camera.top - camera.bottom;
-    if (spanX <= 0 || spanY <= 0 || size.isEmpty || spots.length < 2) return;
+    if (spanX <= 0 || spanY <= 0 || size.isEmpty || line.length < 2) return;
     double toX(double x) => (x - camera.start) / spanX * size.width;
     double toY(double y) => (1 - (y - camera.bottom) / spanY) * size.height;
 
-    final indices = SplayTreeSet.of(drawn.followedBy(pinned)).toList();
-    final line = [for (final i in indices) spots[i]];
+    // While zooming in, the rest can lie millions of pixels away.
     final (first, last) = _visibleSpan(
       line,
       camera.start - leadIn / size.width * spanX,
@@ -1125,9 +1142,9 @@ class _LinePainter extends CustomPainter {
         sel != null && from != null && from < sel && sel < spots.length;
     if (measuring) {
       final dimmed = color.withValues(alpha: 0.35);
-      // Both are pinned, so the line has them.
-      final start = indices.indexOf(from);
-      final end = indices.indexOf(sel);
+      // Both carry a dot, so the line has them.
+      final start = line.indexOf(spots[from]);
+      final end = line.indexOf(spots[sel]);
       if (first < start) drawLine(first, start, dimmed);
       drawLine(start, end, color);
       if (end < last) drawLine(end, last, dimmed);
@@ -1174,8 +1191,7 @@ class _LinePainter extends CustomPainter {
   @override
   bool shouldRepaint(_LinePainter old) =>
       !identical(old.spots, spots) ||
-      !identical(old.drawn, drawn) ||
-      !listEquals(old.pinned, pinned) ||
+      !listEquals(old.line, line) ||
       old.camera.start != camera.start ||
       old.camera.end != camera.end ||
       old.camera.bottom != camera.bottom ||

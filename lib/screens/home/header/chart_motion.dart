@@ -25,16 +25,18 @@ class ChartScene {
     required this.camera,
     required this.logScale,
     required this.rangeKey,
-    required this.seriesKey,
   });
 
   final List<ChartSpot> spots;
   final ChartCamera camera;
   final bool logScale;
-  final Object rangeKey, seriesKey;
+  final Object rangeKey;
 }
 
-/// Camera motion only: held/merged samples never enter the price data model.
+/// How far a zoom has come. [id] stays the same object until the next one.
+typedef ChartZoom = ({Object id, double progress});
+
+/// Camera motion only; [LineMorph] carries the line from range to range.
 /// Controllers use Flutter's native clock and curves, matching the web chart.
 class ChartMotion extends ChangeNotifier {
   ChartMotion(TickerProvider vsync) {
@@ -43,7 +45,7 @@ class ChartMotion extends ChangeNotifier {
         // The controller can reach value 1 one tick before its completed
         // status (floating-point clock rounding). Adopt exact target samples
         // on that frame, alongside the camera reaching its destination.
-        if (_zoom.value == 1) _clearZoom();
+        if (_zoom.value == 1) _from = null;
         notifyListeners();
       });
     _fade = AnimationController(vsync: vsync, duration: fadeDuration)
@@ -66,8 +68,6 @@ class ChartMotion extends ChangeNotifier {
   late final AnimationController _zoom, _fade;
   ChartScene? _target, _settled;
   ChartCamera? _from;
-  List<ChartSpot>? _held;
-  Object? _heldSeriesKey;
   bool? _fadingOut;
   double _fadeFrom = 1;
 
@@ -78,21 +78,28 @@ class ChartMotion extends ChangeNotifier {
             ((_fadingOut! ? 0 : 1) - _fadeFrom) *
                 Curves.easeInOut.transform(_fade.value);
 
+  bool get fadingOut => _fadingOut == true;
+
+  ChartZoom? get zoom {
+    final from = _from;
+    if (from == null || _fadingOut != null) return null;
+    return (id: from, progress: Curves.easeInOutCubic.transform(_zoom.value));
+  }
+
+  /// Where [scene] is heading, or the scene itself once there.
+  ChartScene? get destination => zoom == null ? scene : _target;
+
   ChartScene? get scene {
     final target = _target;
     if (target == null) return null;
     if (_fadingOut != null) return _fadingOut! ? _settled : target;
-    final from = _from;
-    if (from == null) return target;
+    final zoom = this.zoom;
+    if (zoom == null) return target;
     return ChartScene(
-      spots: _held ?? target.spots,
-      camera: from.lerp(
-        target.camera,
-        Curves.easeInOutCubic.transform(_zoom.value),
-      ),
+      spots: target.spots,
+      camera: _from!.lerp(target.camera, zoom.progress),
       logScale: target.logScale,
       rangeKey: target.rangeKey,
-      seriesKey: _heldSeriesKey ?? target.seriesKey,
     );
   }
 
@@ -105,35 +112,14 @@ class ChartMotion extends ChangeNotifier {
       finish();
     } else if (previous?.logScale != target.logScale) {
       _zoom.stop();
-      _clearZoom();
+      _from = null;
       _settled = displayed;
       _startFade(displayed.logScale != target.logScale, displayedOpacity);
     } else if (previous?.rangeKey != target.rangeKey && _fadingOut == null) {
-      final zoomingIn = target.camera.span < displayed.camera.span;
-      final changingSeries = displayed.seriesKey != target.seriesKey;
       _from = displayed.camera;
-      _held = zoomingIn || changingSeries
-          ? (!zoomingIn && changingSeries
-                ? _zoomOutSpots(displayed.spots, target.spots)
-                : displayed.spots)
-          : null;
-      _heldSeriesKey = _held == null ? null : displayed.seriesKey;
       _zoom.forward(from: 0);
     }
     // Same-range ticks can update the destination, but never reset the clock.
-  }
-
-  List<ChartSpot> _zoomOutSpots(
-    List<ChartSpot> outgoing,
-    List<ChartSpot> incoming,
-  ) {
-    final start = outgoing.first.x;
-    final end = outgoing.last.x;
-    return List.unmodifiable([
-      ...incoming.where((spot) => spot.x < start),
-      ...outgoing,
-      ...incoming.where((spot) => spot.x > end),
-    ]);
   }
 
   void _startFade(bool out, double from) {
@@ -146,16 +132,10 @@ class ChartMotion extends ChangeNotifier {
     _fade.forward(from: 0);
   }
 
-  void _clearZoom() {
-    _from = null;
-    _held = null;
-    _heldSeriesKey = null;
-  }
-
   void finish() {
     _zoom.stop();
     _fade.stop();
-    _clearZoom();
+    _from = null;
     _fadingOut = null;
     _settled = _target;
   }

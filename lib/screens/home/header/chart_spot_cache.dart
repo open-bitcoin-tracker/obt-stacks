@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import '../../../api/price_data.dart';
 import '../../../api/price_series.dart';
 
-/// Immutable `(x, y)` chart coordinate replacing `fl_chart`'s `FlSpot`.
+/// Immutable `(x, y)` chart coordinate.
 class ChartSpot {
   const ChartSpot(this.x, this.y);
 

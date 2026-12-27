@@ -25,11 +25,13 @@ const coarse = [
   PricePoint(3500, 103),
 ];
 
+// Every time in [daily] or [fine].
+const union = [0, 1000, 1500, 1800, 2000, 2200, 2600, 3000];
+
 Future<void> showChart(
   WidgetTester tester, {
   List<PricePoint> data = daily,
   String range = 'all',
-  Object series = 'daily',
   bool logScale = false,
   bool reducedMotion = false,
   bool selectionEnabled = true,
@@ -54,7 +56,6 @@ Future<void> showChart(
             color: Colors.orange,
             logScale: logScale,
             rangeKey: range,
-            seriesKey: series,
             selectionEnabled: selectionEnabled,
             onHover: onHover ?? (_) {},
           ),
@@ -72,7 +73,7 @@ List<double> camera(AreaChartPlot chart) => [
   chart.camera.bottom,
   chart.camera.top,
 ];
-List<double> times(AreaChartPlot chart) => chart.spots.map((s) => s.x).toList();
+List<double> times(AreaChartPlot chart) => chart.line.map((s) => s.x).toList();
 double opacity(WidgetTester tester) =>
     tester.widget<Opacity>(find.byType(Opacity)).opacity;
 
@@ -81,19 +82,17 @@ void main() {
     testWidgets('intraday to daily preserves detail ($logarithmic)', (
       tester,
     ) async {
-      await showChart(
-        tester,
-        data: fine,
-        range: 'day',
-        series: 15,
-        logScale: logarithmic,
-      );
+      await showChart(tester, data: fine, range: 'day', logScale: logarithmic);
       final original = frame(tester);
       await showChart(tester, logScale: logarithmic);
       expect(camera(frame(tester)), camera(original));
-      expect(times(frame(tester)), [0, 1000, 1500, 1800, 2200, 2600, 3000]);
-      final held = frame(tester).spots.skip(2).toList();
-      expect(held, original.spots);
+      // Both lines' points, with the outgoing one's shape still in place.
+      expect(times(frame(tester)), union);
+      expect(frame(tester).line, containsAllInOrder(original.line));
+      expect(
+        frame(tester).line.singleWhere((s) => s.x == 2000).y,
+        closeTo((original.line[1].y + original.line[2].y) / 2, 1e-7),
+      );
       expect(opacity(tester), 1);
       await tester.pump(const Duration(milliseconds: 150));
       final t = Curves.easeInOutCubic.transform(1 / 3);
@@ -120,24 +119,39 @@ void main() {
     });
   }
 
-  testWidgets('candle zoom-out adds history only outside outgoing timestamps', (
-    tester,
-  ) async {
-    await showChart(tester, data: fine, range: 'day', series: 15);
-    await showChart(tester, data: coarse, range: 'week', series: 60);
-    expect(times(frame(tester)), [500, 1500, 1800, 2200, 2600, 3000, 3500]);
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(times(frame(tester)), [500, 1700, 2500, 3500]);
-    expect(coarse.length, 4); // Transition geometry did not mutate actual data.
-  });
+  testWidgets(
+    'zooming between candle sizes draws the points of both until it settles',
+    (tester) async {
+      await showChart(tester, data: fine, range: 'day');
+      await showChart(tester, data: coarse, range: 'week');
+      const both = [500, 1500, 1700, 1800, 2200, 2500, 2600, 3000, 3500];
+      expect(times(frame(tester)), both);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(times(frame(tester)), both);
+      await tester.pump(const Duration(milliseconds: 249));
+      expect(times(frame(tester)), both);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(times(frame(tester)), [500, 1700, 2500, 3500]);
+      expect(
+        coarse.length,
+        4,
+      ); // Transition geometry did not mutate actual data.
+    },
+  );
 
-  testWidgets('zoom-in holds the wider outgoing curve until 450 ms', (
+  testWidgets('zoom-in reaches the incoming curve by 450 ms, without a jump', (
     tester,
   ) async {
     await showChart(tester);
-    await showChart(tester, data: fine, range: 'day', series: 15);
+    await showChart(tester, data: fine, range: 'day');
     await tester.pump(const Duration(milliseconds: 449));
-    expect(times(frame(tester)), [0, 1000, 2000, 3000]);
+    expect(times(frame(tester)), union);
+    for (final point in fine) {
+      expect(
+        frame(tester).line.singleWhere((s) => s.x == point.t).y,
+        closeTo(point.price, .01),
+      );
+    }
     expect(opacity(tester), 1);
     await tester.pump(const Duration(milliseconds: 1));
     expect(times(frame(tester)), [1500, 1800, 2200, 2600, 3000]);
@@ -147,14 +161,14 @@ void main() {
     tester,
   ) async {
     await showChart(tester);
-    await showChart(tester, data: fine, range: 'day', series: 15);
+    await showChart(tester, data: fine, range: 'day');
     await tester.pump(const Duration(milliseconds: 150));
     final interrupted = camera(frame(tester));
-    await showChart(tester, data: coarse, range: 'week', series: 60);
+    final line = frame(tester).line;
+    await showChart(tester, data: coarse, range: 'week');
     expect(camera(frame(tester)), interrupted);
-    // The held daily curve is the displayed source, even though the last
-    // requested target was intraday. Merge against that displayed source.
-    expect(times(frame(tester)), [0, 1000, 2000, 3000, 3500]);
+    // The line as it stood, not the range it was heading for.
+    expect(frame(tester).line, containsAllInOrder(line));
     await tester.pump(const Duration(milliseconds: 450));
     expect(times(frame(tester)), [500, 1700, 2500, 3500]);
     expect(frame(tester).camera.start, 500);
@@ -164,12 +178,12 @@ void main() {
   testWidgets(
     'interrupted cross-resolution zoom retains the displayed detail',
     (tester) async {
-      await showChart(tester, data: fine, range: 'day', series: 15);
+      await showChart(tester, data: fine, range: 'day');
       await showChart(tester);
       await tester.pump(const Duration(milliseconds: 150));
       final interrupted = camera(frame(tester));
       final displayedTimes = times(frame(tester));
-      await showChart(tester, data: fine, range: 'day', series: 15);
+      await showChart(tester, data: fine, range: 'day');
       expect(camera(frame(tester)), interrupted);
       expect(times(frame(tester)), displayedTimes);
       await tester.pump(const Duration(milliseconds: 450));
@@ -181,10 +195,10 @@ void main() {
     tester,
   ) async {
     await showChart(tester);
-    await showChart(tester, data: fine, range: 'day', series: 15);
+    await showChart(tester, data: fine, range: 'day');
     await tester.pump(const Duration(milliseconds: 150));
     final updated = [...fine.take(4), const PricePoint(3100, 104)];
-    await showChart(tester, data: updated, range: 'day', series: 15);
+    await showChart(tester, data: updated, range: 'day');
     await tester.pump(const Duration(milliseconds: 300));
     expect(frame(tester).camera.start, 1500);
     expect(frame(tester).camera.end, 3100);
@@ -193,7 +207,6 @@ void main() {
       tester,
       data: updated,
       range: 'day',
-      series: 15,
       start: 1600,
       end: 3200,
     );
@@ -213,14 +226,13 @@ void main() {
         tester,
         data: const [],
         range: 'day',
-        series: 15,
         selectionEnabled: false,
       );
       await tester.pump(const Duration(seconds: 1));
       expect(camera(frame(tester)), camera(original));
       expect(times(frame(tester)), times(original));
       expect(opacity(tester), 1);
-      await showChart(tester, data: fine, range: 'day', series: 15);
+      await showChart(tester, data: fine, range: 'day');
       expect(camera(frame(tester)), camera(original));
       await tester.pump(const Duration(milliseconds: 450));
       expect(times(frame(tester)), [1500, 1800, 2200, 2600, 3000]);
@@ -254,7 +266,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 75));
       final before = opacity(tester);
       expect(before, closeTo(.5, 1e-7));
-      await showChart(tester, data: fine, range: 'day', series: 15);
+      await showChart(tester, data: fine, range: 'day');
       expect(opacity(tester), before);
       await tester.pumpAndSettle();
       expect(opacity(tester), 1);
@@ -267,15 +279,9 @@ void main() {
     tester,
   ) async {
     await showChart(tester);
-    await showChart(tester, data: fine, range: 'day', series: 15);
+    await showChart(tester, data: fine, range: 'day');
     await tester.pump(const Duration(milliseconds: 150));
-    await showChart(
-      tester,
-      data: fine,
-      range: 'day',
-      series: 15,
-      reducedMotion: true,
-    );
+    await showChart(tester, data: fine, range: 'day', reducedMotion: true);
     expect(frame(tester).camera.start, 1500);
     expect(times(frame(tester)), [1500, 1800, 2200, 2600, 3000]);
     await showChart(tester, logScale: true, reducedMotion: true);
@@ -292,7 +298,6 @@ void main() {
         tester,
         data: fine,
         range: 'day',
-        series: 15,
         onHover: selections.add,
       );
       final position =
@@ -320,4 +325,58 @@ void main() {
       await gesture.up();
     },
   );
+
+  testWidgets('a long zoom glides without re-choosing its points', (
+    tester,
+  ) async {
+    final random = math.Random(1);
+    var price = 100.0;
+    final data = [
+      for (var i = 0; i < 4000; i++)
+        PricePoint(i * 1000, price += random.nextDouble() * 4 - 2),
+    ];
+    await showChart(tester, data: data, range: 'year', start: 3600000);
+    await showChart(tester, data: data);
+    final points = times(frame(tester));
+    final from = frame(tester).line;
+    var last = from;
+    for (var ms = 16; ms < 450; ms += 16) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final line = frame(tester).line;
+      expect(times(frame(tester)), points);
+      last = line;
+    }
+    // Each point heads one way: the end lies on the far side of every frame.
+    await tester.pump(const Duration(milliseconds: 16));
+    final settled = {for (final s in frame(tester).line) s.x: s.y};
+    for (var i = 0; i < points.length; i++) {
+      final end = settled[points[i]];
+      if (end == null) continue;
+      expect(
+        (end - last[i].y).abs(),
+        lessThanOrEqualTo((end - from[i].y).abs() + 1e-9),
+      );
+    }
+  });
+
+  testWidgets('changing the scale mid-zoom fades the line out as it stands', (
+    tester,
+  ) async {
+    final data = [
+      for (var i = 0; i < 4000; i++)
+        PricePoint(i * 1000, 100 + 50 * math.sin(i * i / 900)),
+    ];
+    await showChart(tester, data: data, range: 'year', start: 3600000);
+    await showChart(tester, data: data);
+    await tester.pump(const Duration(milliseconds: 200));
+    final line = frame(tester).line;
+    final bounds = camera(frame(tester));
+    await showChart(tester, data: data, logScale: true);
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(opacity(tester), closeTo(.5, 1e-7));
+    expect(camera(frame(tester)), bounds);
+    expect(frame(tester).line, line);
+    await tester.pumpAndSettle();
+    expect(frame(tester).line.first.y, closeTo(2, 1e-7));
+  });
 }

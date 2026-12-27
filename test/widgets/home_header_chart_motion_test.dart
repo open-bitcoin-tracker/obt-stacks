@@ -125,7 +125,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         expect(samples.camera(samples.frame(tester)), original);
 
-        await show(BtcRange.d1, samples.fine);
+        // Far lower prices, so the peak before them leaves the plot on the way.
+        await show(BtcRange.d1, [
+          for (final p in samples.fine) PricePoint(p.t, p.price / 10),
+        ]);
         expect(identical(tester.state(find.byType(AreaChart)), state), isTrue);
         expect(samples.camera(samples.frame(tester)), original);
         expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -134,7 +137,7 @@ void main() {
           matching: find.byType(Opacity),
         );
         expect(tester.widget<Opacity>(chartOpacity).opacity, 1);
-        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(const Duration(milliseconds: 200));
         final zoomRaster = await raster();
         expect(
           orangeAbovePlot(zoomRaster, plotTop),
@@ -157,7 +160,7 @@ void main() {
             expect(zoomRaster.getUint8(i + 2), lessThan(80));
           }
         }
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 250));
         expect(samples.times(samples.frame(tester)), [
           1500,
           1800,
@@ -173,6 +176,7 @@ void main() {
           1000,
           1500,
           1800,
+          2000,
           2200,
           2600,
           3000,
