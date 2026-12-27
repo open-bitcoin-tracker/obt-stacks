@@ -1,0 +1,1 @@
+- The price chart now shows about the same level of detail in every range. Most long ranges get some of their detail back.
