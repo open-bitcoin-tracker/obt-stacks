@@ -1018,7 +1018,7 @@ class AreaChartPlot extends StatelessWidget {
     required this.leadIn,
   });
 
-  static const double lineWidth = 2;
+  static const double lineWidth = 3;
 
   final List<ChartSpot> spots;
   // Indices of the spots the line runs through, in order, and of those it must
