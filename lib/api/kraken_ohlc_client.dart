@@ -31,9 +31,9 @@ class KrakenOhlcClient {
   static const String _restPair = 'XBTUSD';
 
   /// Intraday candles for d1..d7, w1..w4, and 1M ranges. The home screen
-  /// requests a single trailing window; we slice the response down to the span
-  /// the chart will draw, with a short lead-in before it — Kraken always sends
-  /// the most recent 720 candles regardless of the interval.
+  /// requests a single trailing window; we slice the response down to exactly
+  /// the span the chart will draw — Kraken always sends the most recent 720
+  /// candles regardless of the interval.
   ///
   /// All day ranges share Kraken's 15-min candle feed (96 candles = 1 day).
   /// All week ranges share the 1-hour feed (168 candles = 1 week).
@@ -48,7 +48,7 @@ class KrakenOhlcClient {
     if (window != null) {
       return _fetch(
         intervalMinutes: window.intervalMinutes,
-        takeLast: window.takeLast + window.leadIn,
+        takeLast: window.takeLast,
       );
     }
     throw ArgumentError.value(

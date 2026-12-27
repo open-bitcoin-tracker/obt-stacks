@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../api/api.dart';
-import '../../../api/ohlc_window.dart';
 import '../../../data/app_enums.dart';
 import '../../../services/app_haptics.dart';
 import '../../../state/state.dart';
@@ -220,11 +219,7 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
         // A zero live price suppresses the appended point.
         livePrice: (intradayStale || currentPrice == null) ? 0 : currentPrice,
       );
-      // The candles before the range's start only carry the line on to the
-      // screen's edge; the range, its change and its labels leave them out.
-      final first = chartRenderData.length >= 2
-          ? chartRenderData[OhlcWindow.forRange(range)!.startIndex(series)]
-          : null;
+      final first = chartRenderData.length >= 2 ? chartRenderData.first : null;
       rangeAbsDiff = first != null
           ? chartRenderData.last.price - first.price
           : null;

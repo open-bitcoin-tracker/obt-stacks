@@ -4,6 +4,7 @@ import 'package:open_bitcoin_tracker/api/api.dart';
 import 'package:open_bitcoin_tracker/data/data.dart' hide Stack;
 import 'package:open_bitcoin_tracker/screens/home/header/area_chart.dart';
 import 'package:open_bitcoin_tracker/screens/home/header/home_header.dart';
+import 'package:open_bitcoin_tracker/screens/home/header/measure_readout.dart';
 import 'package:open_bitcoin_tracker/state/state.dart';
 import 'package:provider/provider.dart';
 
@@ -25,7 +26,11 @@ final _data = [
 void main() {
   late List<PriceSpan?> spans;
 
-  Future<void> pumpHeader(WidgetTester tester, {List<PricePoint>? data}) async {
+  Future<void> pumpHeader(
+    WidgetTester tester, {
+    List<PricePoint>? data,
+    BtcRange range = BtcRange.m3,
+  }) async {
     setTestViewport(tester, const Size(400, 850));
     final points = data ?? _data;
     final hover = ValueNotifier<PricePoint?>(null);
@@ -43,7 +48,7 @@ void main() {
               currentPrice: points.last.price,
               hover: hover,
               measure: measure,
-              range: BtcRange.m3,
+              range: range,
               currency: Currency.usd,
               selectedCurrencies: const [Currency.usd],
               chartColor: Colors.orange,
@@ -113,6 +118,30 @@ void main() {
     expect(spans.last, (from: _data[1], to: _data[2]));
     final plot = tester.widget<AreaChartPlot>(find.byType(AreaChartPlot));
     expect((plot.measureIndex, plot.selectedIndex), (1, 2));
+    // The arrow points from one price to the other, midway between them.
+    final arrow = tester.getRect(find.byIcon(Icons.arrow_forward_rounded));
+    final fromPrice = tester.getRect(find.text(r'$100,000'));
+    final toPrice = tester.getRect(find.text(r'$78,000'));
+    expect(arrow.center.dy, moreOrLessEquals(fromPrice.center.dy, epsilon: 1));
+    expect(arrow.center.dy, moreOrLessEquals(toPrice.center.dy, epsilon: 1));
+    expect(
+      arrow.left - fromPrice.right,
+      moreOrLessEquals(toPrice.left - arrow.right, epsilon: 1),
+    );
+
+    // Each point reads with its date over its price, the earlier on the left.
+    for (final text in ['Jan 25', r'$100,000', 'Mar 7', r'$78,000']) {
+      expect(find.text(text), findsOneWidget);
+    }
+    expect(
+      tester.getCenter(find.text('Jan 25')).dx,
+      lessThan(tester.getCenter(find.text('Mar 7')).dx),
+    );
+
+    expect(
+      tester.getTopLeft(find.text('Jan 25')).dx,
+      tester.getTopLeft(find.byType(MeasureReadout)).dx,
+    );
 
     // Fingers may cross; the measure still reads forwards in time.
     await early.moveTo(at(tester, 3));
@@ -123,6 +152,9 @@ void main() {
     await early.up();
     await tester.pump();
     expect(spans.last, isNull);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.byType(MeasureReadout), findsNothing);
     expect(find.text('March 7 · +15% since'), findsOneWidget);
     await late.up();
     await tester.pump();
@@ -165,6 +197,39 @@ void main() {
       await a.up();
       await b.up();
       await tester.pump();
+    });
+  }
+
+  for (final (name, range, days, from, to) in [
+    ('hourly ranges add the time', BtcRange.w1, 3.0, 'Jan 15 T', 'Jan 18 T'),
+    ('one day adds the time', BtcRange.m1, 1 / 24, 'Jan 15 T', 'Jan 15 T'),
+    ('two years add the year', BtcRange.m12, 360.0, 'Jan 15, 2025', null),
+    ('long ranges add the year', BtcRange.y5, 30.0, 'Jan 15, 2025', null),
+  ]) {
+    testWidgets('measured dates: $name', (tester) async {
+      await pumpHeader(
+        tester,
+        range: range,
+        data: [
+          PricePoint(_start, 0.086),
+          PricePoint(_start + (days * _day).round(), 110),
+        ],
+      );
+      final a = await tester.startGesture(at(tester, 0), pointer: 1);
+      final b = await tester.startGesture(at(tester, 3), pointer: 2);
+      await tester.pump();
+      final readout = tester.widget<MeasureReadout>(
+        find.byType(MeasureReadout),
+      );
+      // The clock depends on the time zone the tests run in.
+      String shape(String date) => date.replaceAll(RegExp(r'\d\d:\d\d'), 'T');
+      expect(shape(readout.from.date), from);
+      if (to != null) expect(shape(readout.to.date), to);
+      // Small prices keep their decimals.
+      expect(readout.from.price, r'$0.086');
+      await a.up();
+      await b.up();
+      await tester.pump(const Duration(milliseconds: 200));
     });
   }
 

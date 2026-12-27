@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_bitcoin_tracker/api/kraken_ohlc_client.dart';
-import 'package:open_bitcoin_tracker/api/ohlc_window.dart';
 import 'package:open_bitcoin_tracker/api/price_data.dart';
 import 'package:open_bitcoin_tracker/data/app_enums.dart';
 import 'package:open_bitcoin_tracker/data/btc_history_cache.dart';
@@ -126,40 +125,11 @@ void main() {
     await month;
     await repo.fetchIntraday(BtcRange.w2);
     expect(ohlc.requests.containsKey(BtcRange.w2), isFalse);
-    final window = OhlcWindow.forRange(BtcRange.w2)!;
-    final weeks = repo.intradayFor(BtcRange.w2)!;
-    expect(weeks, hasLength(336 + window.leadIn));
-    expect(weeks.length - window.startIndex(weeks), 336);
+    expect(repo.intradayFor(BtcRange.w2), hasLength(336));
     expect(
       () => repo.intradayFor(BtcRange.w2)!.clear(),
       throwsUnsupportedError,
     );
-  });
-
-  test('a month leads in with the daily closes just before it', () async {
-    final start = DateTime.utc(2026, 9, 8, 13);
-    int at(int day) => DateTime.utc(2026, 9, day).millisecondsSinceEpoch;
-    final month = repo.fetchIntraday(BtcRange.m1);
-    await _requestsStarted();
-    ohlc.requests[BtcRange.m1]!.single.complete([
-      for (var i = 0; i < 720; i++)
-        HistoryPoint(start.add(Duration(hours: i)).millisecondsSinceEpoch, 100),
-    ]);
-    await month;
-    expect(repo.intradayFor(BtcRange.m1), hasLength(720));
-
-    final refresh = repo.refreshHistory();
-    await _requestsStarted();
-    ohlc.dailyRequests.single.complete([
-      for (var day = 1; day <= 9; day++) HistoryPoint(at(day), 50.0 + day),
-    ]);
-    await refresh;
-    final series = repo.intradayFor(BtcRange.m1)!;
-    // 7 September's close lands at 8 September 00:00, 13 hours before the month.
-    expect(series.take(3).map((p) => p.timeMs), [at(6), at(7), at(8)]);
-    expect(series.take(3).map((p) => p.priceUsd), [55, 56, 57]);
-    expect(OhlcWindow.forRange(BtcRange.m1)!.startIndex(series), 3);
-    expect(identical(repo.intradayFor(BtcRange.m1), series), isTrue);
   });
 
   test(

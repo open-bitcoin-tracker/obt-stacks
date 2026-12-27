@@ -214,6 +214,170 @@ void main() {
     await tester.pump();
   });
 
+  group('AreaChart touches', () {
+    PricePoint? hovered;
+
+    // A hundred prices 3px apart, with the high at 30 and the low at 70.
+    Future<void> pump(WidgetTester tester, {bool showHighLow = true}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            theme: AppThemes.light(),
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 338,
+                height: 200,
+                child: AreaChart(
+                  data: [
+                    for (var i = 0; i <= 100; i++)
+                      PricePoint(i * 1000, switch (i) {
+                        30 => 200,
+                        70 => 50,
+                        _ => 100.0 + i % 3,
+                      }),
+                  ],
+                  windowStartMs: 0,
+                  windowEndMs: 100000,
+                  color: Colors.orange,
+                  logScale: false,
+                  rangeKey: 'key',
+                  onHover: (point) => hovered = point,
+                  formatLabel: (p) => '\$p',
+                  showHighLow: showHighLow,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    Offset at(num index) => Offset(14 + index * 3.0, 100);
+
+    Finder painters(String type) => find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter.runtimeType.toString() == type,
+    );
+
+    // Circles painted by the big dots: two each, plus any waves.
+    int circles(WidgetTester tester) {
+      final canvas = TestRecordingCanvas();
+      for (final paint in tester.widgetList<CustomPaint>(
+        painters('_RipplePainter'),
+      )) {
+        paint.painter!.paint(canvas, const Size(300, 200));
+      }
+      return canvas.invocations
+          .where((call) => call.invocation.memberName == #drawCircle)
+          .length;
+    }
+
+    testWidgets('land on the high and low from nearby', (tester) async {
+      await pump(tester);
+      final finger = await tester.startGesture(at(26.5));
+      expect(hovered!.t, 30000);
+      await finger.moveTo(at(25));
+      expect(hovered!.t, 25000);
+      await finger.moveTo(at(73));
+      expect(hovered!.t, 70000);
+      await finger.moveTo(at(75));
+      expect(hovered!.t, 75000);
+      await finger.up();
+      await tester.pump();
+    });
+
+    testWidgets('follow the finger exactly without high and low', (
+      tester,
+    ) async {
+      await pump(tester, showHighLow: false);
+      final finger = await tester.startGesture(at(28));
+      expect(hovered!.t, 28000);
+      await finger.up();
+      await tester.pump();
+    });
+
+    testWidgets('keep a small dot on the latest price', (tester) async {
+      await pump(tester);
+      expect(painters('_LatestDotPainter'), findsNothing);
+      final a = await tester.startGesture(at(10), pointer: 1);
+      await tester.pump();
+      expect(painters('_LatestDotPainter'), findsOneWidget);
+      final b = await tester.startGesture(at(50), pointer: 2);
+      await tester.pump();
+      expect(painters('_LatestDotPainter'), findsOneWidget);
+      await a.up();
+      await b.up();
+      await tester.pump();
+      expect(painters('_LatestDotPainter'), findsNothing);
+    });
+
+    testWidgets('fade the line up to one finger, and outside two', (
+      tester,
+    ) async {
+      await pump(tester);
+      // How visible each drawn piece of the line is, and where it spans.
+      List<(double, int, int)> pieces() {
+        final paint = tester.widget<CustomPaint>(painters('_LinePainter'));
+        final canvas = TestRecordingCanvas();
+        paint.painter!.paint(canvas, const Size(300, 200));
+        return [
+          for (final call in canvas.invocations)
+            if (call.invocation.memberName == #drawPath)
+              if (call.invocation.positionalArguments case [
+                final Path path,
+                final Paint paint,
+              ] when paint.strokeWidth == AreaChartPlot.lineWidth)
+                (
+                  (paint.color.a * 100).round() / 100,
+                  path.getBounds().left.round(),
+                  path.getBounds().right.round(),
+                ),
+        ];
+      }
+
+      expect(pieces(), [(1.0, 0, 300)]);
+      final a = await tester.startGesture(at(10), pointer: 1);
+      await tester.pump();
+      expect(pieces(), [(0.35, 0, 30), (1.0, 30, 300)]);
+      final b = await tester.startGesture(at(50), pointer: 2);
+      await tester.pump();
+      expect(pieces(), [(0.35, 0, 30), (1.0, 30, 150), (0.35, 150, 300)]);
+      await b.up();
+      // Nothing comes before the first point, or after the latest.
+      await a.moveTo(at(0));
+      await tester.pump();
+      expect(pieces(), [(1.0, 0, 300)]);
+      await a.moveTo(at(100));
+      await tester.pump();
+      expect(pieces(), [(0.35, 0, 300)]);
+      await a.up();
+      await tester.pump();
+      expect(pieces(), [(1.0, 0, 300)]);
+    });
+
+    testWidgets('send out waves under one finger, never two', (tester) async {
+      await pump(tester);
+      final a = await tester.startGesture(at(10), pointer: 1);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(circles(tester), greaterThan(2));
+
+      // On two points, and with both fingers on the same one.
+      final b = await tester.startGesture(at(50), pointer: 2);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(circles(tester), 4);
+      await b.moveTo(at(10));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(circles(tester), 2);
+
+      await b.up();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(circles(tester), greaterThan(2));
+      await a.up();
+      await tester.pump();
+    });
+  });
+
   group('AreaChart start label', () {
     // Where the start's price is painted for prices a second apart, or null.
     Future<Offset?> startLabel(WidgetTester tester, List<double> prices) async {
@@ -256,6 +420,11 @@ void main() {
       final texts = canvas.invocations.where(
         (call) => call.invocation.memberName == #drawParagraph,
       );
+      // The start's dot shows only along with its price.
+      final dots = canvas.invocations.where(
+        (call) => call.invocation.memberName == #drawCircle,
+      );
+      expect(dots.length, texts.length);
       return texts.isEmpty
           ? null
           : texts.single.invocation.positionalArguments[1] as Offset;
@@ -360,21 +529,18 @@ void main() {
       return most;
     }
 
-    testWidgets('the line reaches it when there are earlier prices', (
-      tester,
-    ) async {
-      final pixels = await pumpAndRaster(tester, start: 1000);
-      expect(ink(pixels, 0), greaterThan(150));
-      expect(ink(pixels, 8), greaterThan(150));
-    });
-
-    testWidgets('the line starts at the dot when there are none', (
-      tester,
-    ) async {
-      final pixels = await pumpAndRaster(tester, start: 0);
-      expect(ink(pixels, 8), 0);
-      expect(ink(pixels, 20), greaterThan(150));
-    });
+    // With earlier prices, without any, and when the window opens between two.
+    for (final (start, first) in [(1000, 14), (0, 14), (500, 50)]) {
+      testWidgets('the line starts at the first price since $start', (
+        tester,
+      ) async {
+        final pixels = await pumpAndRaster(tester, start: start);
+        for (var x = 0; x < first - 2; x++) {
+          expect(ink(pixels, x), 0, reason: 'column $x');
+        }
+        expect(ink(pixels, first + 3), greaterThan(150));
+      });
+    }
 
     testWidgets('touching it selects the start, not an earlier price', (
       tester,

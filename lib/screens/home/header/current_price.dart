@@ -14,6 +14,7 @@ import '../../../services/app_haptics.dart';
 import '../../../state/state.dart';
 import '../../../theme/theme.dart';
 import '../../../widgets/rolling_number.dart';
+import 'measure_readout.dart';
 
 class CurrentPrice extends StatefulWidget {
   const CurrentPrice({
@@ -235,6 +236,46 @@ class _CurrentPriceState extends State<CurrentPrice>
     super.dispose();
   }
 
+  static Duration _readoutFade(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 150);
+
+  // The live price, with both measured points fading in over it while two
+  // fingers measure.
+  Widget _withReadout(PriceSpan? span, Widget price) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 16),
+      child: Stack(
+        children: [
+          price,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedSwitcher(
+                duration: _readoutFade(context),
+                child: span == null
+                    ? const SizedBox.shrink()
+                    : MeasureReadout(
+                        from: _measuredPoint(span.from, span),
+                        to: _measuredPoint(span.to, span),
+                      ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  MeasuredPoint _measuredPoint(PricePoint point, PriceSpan span) => (
+    date: _formatMeasuredDate(point.t, span, widget.range),
+    price: formatFiat(
+      point.price,
+      widget.currency,
+      decimalsUnder10: true,
+    ).tight,
+  );
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -302,12 +343,16 @@ class _CurrentPriceState extends State<CurrentPrice>
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 16),
-                      child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 400),
+                    child: _withReadout(
+                      span,
+                      AnimatedOpacity(
+                        duration: span != null
+                            ? _readoutFade(context)
+                            : const Duration(milliseconds: 400),
                         curve: Curves.easeOut,
-                        opacity: displayPrice != null ? 1.0 : 0.0,
+                        opacity: displayPrice != null && span == null
+                            ? 1.0
+                            : 0.0,
                         child: GestureDetector(
                           onTap: () {
                             AppHaptics.selection();
@@ -597,6 +642,24 @@ String _formatMeasure(
   final hours = (time.inMinutes / 60).round();
   if (hours < 48) return l10n.chartMeasureHours(change, hours);
   return l10n.chartMeasureDays(change, (hours / 24).round());
+}
+
+/// The date of the measured point at [ms]. Hourly ranges, and two points on one
+/// day, need the time to tell the points apart; long ranges, and two points in
+/// different years, need the year.
+String _formatMeasuredDate(int ms, PriceSpan span, BtcRange range) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  final from = DateTime.fromMillisecondsSinceEpoch(span.from.t);
+  final to = DateTime.fromMillisecondsSinceEpoch(span.to.t);
+  if (range.days != null ||
+      range.weeks != null ||
+      DateUtils.isSameDay(from, to)) {
+    return _dateFormat('MMMd Hm', () => DateFormat.MMMd().add_Hm()).format(d);
+  }
+  if (range.months == null || from.year != to.year) {
+    return _dateFormat('yMMMd', DateFormat.yMMMd).format(d);
+  }
+  return _dateFormat('MMMd', DateFormat.MMMd).format(d);
 }
 
 String _formatHoverLabel(int ms, BtcRange range) {
