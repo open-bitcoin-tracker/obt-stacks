@@ -4,7 +4,7 @@ OBT Stacks is a free, open-source Bitcoin stack tracker from [Open Bitcoin Track
 
 ## Install
 
-Download an APK from [GitHub Releases](https://github.com/open-bitcoin-tracker/obt-stacks/releases). Enable **Install unknown apps** for your browser or file manager if Android prompts you. To preserve existing app data, upgrade with an APK signed by the same distributor; uninstalling deletes local holdings.
+Download an APK from [GitHub Releases](https://github.com/open-bitcoin-tracker/obt-stacks/releases). Enable **Install unknown apps** for your browser or file manager if Android prompts you. To preserve existing app data, upgrade with an APK signed by the same distributor; uninstalling deletes local holdings. The app tells you when a newer APK is out; it never downloads or installs one by itself.
 
 ## Features
 
@@ -18,7 +18,7 @@ Download an APK from [GitHub Releases](https://github.com/open-bitcoin-tracker/o
 
 ## Privacy and security
 
-Holdings, settings, and stack images stay on your device. There are no accounts, cloud sync, analytics, or telemetry, and no public keys are required. Network requests fetch live prices and chart history from Kraken; bundled Bitcoin and exchange-rate history support offline charts. Links in the About screen open in your browser.
+Holdings, settings, and stack images stay on your device. There are no accounts, cloud sync, analytics, or telemetry, and no public keys are required. Network requests fetch live prices and chart history from Kraken; bundled Bitcoin and exchange-rate history support offline charts. Builds from GitHub Releases also ask GitHub for the latest release at most every 12 hours after a successful check; the request carries nothing about you or your holdings. Links in the About screen open in your browser.
 
 Enabling stack lock encrypts holdings with AES-256-GCM. PIN protection uses Argon2id; biometric access uses Android Keystore. Holdings are stored unencrypted when lock is disabled. Android backup is disabled.
 

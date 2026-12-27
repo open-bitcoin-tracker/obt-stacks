@@ -11,6 +11,7 @@ import '../../theme/theme.dart';
 import '../../widgets/scroll_hairline.dart';
 import 'header/home_header.dart';
 import 'header/home_header_section.dart';
+import 'widgets/apk_update_banner.dart';
 import 'widgets/home_buttons.dart';
 import 'widgets/locked_stacks_skeleton.dart';
 import 'widgets/stacks_widget.dart';
@@ -433,6 +434,7 @@ class _HomeScreenState extends State<HomeScreen>
                       : measuredHeader,
                 ),
               if (!isLandscape) ...[
+                const SliverToBoxAdapter(child: ApkUpdateBanner()),
                 if (stacks.isNotEmpty ||
                     (stacksLocked && app.lockedStackCount > 0)) ...[
                   if (_stacksTitleHeight != null)

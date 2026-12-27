@@ -146,6 +146,7 @@ class _AboutScreenState extends State<AboutScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
+    final update = context.watch<ApkUpdateController?>()?.available;
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final hPad = isLandscape ? 64.0 : AppSpacing.md;
@@ -204,10 +205,16 @@ class _AboutScreenState extends State<AboutScreen> {
               ],
             ),
             const SizedBox(height: AppSpacing.lg),
-            // Plain links: the app never looks for new versions on its own.
             _SectionHeader(label: l10n.aboutSectionUpdates),
             SettingsGroup(
               children: [
+                if (update != null)
+                  _externalLinkTile(
+                    context,
+                    label: l10n.aboutNewVersion,
+                    value: l10n.aboutDownloadVersion(update.version),
+                    url: update.url,
+                  ),
                 _externalLinkTile(
                   context,
                   label: l10n.aboutLatestRelease,

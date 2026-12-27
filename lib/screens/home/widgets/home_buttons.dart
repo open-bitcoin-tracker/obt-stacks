@@ -510,6 +510,16 @@ class _OverflowButtonState extends State<OverflowButton> {
               ),
               label: l10n.settingsAbout,
               style: itemStyle,
+              trailing: ctx.read<ApkUpdateController?>()?.available == null
+                  ? null
+                  : Text(
+                      l10n.updateBadge,
+                      style: itemStyle.copyWith(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: context.palette.bitcoinOrangeInk,
+                      ),
+                    ),
             ),
           ),
         ],

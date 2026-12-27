@@ -1,3 +1,4 @@
+export 'apk_update_controller.dart';
 export 'app_state_notifier.dart';
 export 'converter_logic.dart';
 export 'converter_state.dart';

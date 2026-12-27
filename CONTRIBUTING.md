@@ -39,6 +39,16 @@ APKs land in `build/app/outputs/flutter-apk/`; the release bundle lands in `buil
 
 For signed release builds, set `BTC_KEYSTORE_PROPERTIES` to an external properties file containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. Keep signing files and secrets outside version control. Without a valid configuration, Gradle falls back to debug signing; do not distribute that build as an official release.
 
+### Update notices
+
+The app reads the [latest GitHub release](https://github.com/open-bitcoin-tracker/obt-stacks/releases/latest) and offers its APK when it is newer. For that to work, tag releases `vX.Y.Z`, matching the version in `pubspec.yaml`, and name the APK `OBT-Stacks-vX.Y.Z.apk`; anything else is ignored.
+
+Every release shows a home banner, whatever its size, until the person dismisses it or taps Download. The overflow menu and About screen keep offering it until it is installed.
+
+Build for stores that deliver their own updates (Google Play, F-Droid) with `--dart-define=ALLOW_APK_UPDATES=false`, which removes the check.
+
+### Upgrading a device
+
 To upgrade a device with existing holdings, use:
 
 ```bash

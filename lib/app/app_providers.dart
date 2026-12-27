@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api.dart';
 import '../data/data.dart';
+import '../services/apk_release.dart';
 import '../services/stacks_auth_service.dart';
 import '../services/stacks_crypto_service.dart';
 import '../services/stacks_unlock_orchestrator.dart';
@@ -57,6 +58,10 @@ class AppProviders extends StatelessWidget {
           )..start();
         },
       ),
+      if (kAllowApkUpdates)
+        ChangeNotifierProvider(
+          create: (_) => ApkUpdateController(prefs)..start(),
+        ),
     ],
     child: child,
   );

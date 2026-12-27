@@ -917,5 +917,39 @@
   "saveButton": "Save",
   "@saveButton": {
     "description": "Generic confirm/save button label used on edit screens."
+  },
+  "updateAvailable": "New version {version}",
+  "@updateAvailable": {
+    "description": "Home banner shown when a newer APK has been released. Keep it short enough for one line beside the Download button.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateDownload": "Download",
+  "@updateDownload": {
+    "description": "Button on the update banner that downloads the new APK."
+  },
+  "updateDismiss": "Dismiss update notice",
+  "@updateDismiss": {
+    "description": "Accessibility label of the update banner's close button."
+  },
+  "updateBadge": "Update",
+  "@updateBadge": {
+    "description": "Short badge beside About in the overflow menu when a newer APK has been released."
+  },
+  "aboutNewVersion": "New version",
+  "@aboutNewVersion": {
+    "description": "About screen row label shown when a newer APK has been released."
+  },
+  "aboutDownloadVersion": "Download OBT Stacks {version}",
+  "@aboutDownloadVersion": {
+    "description": "About screen link that downloads the new APK.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
   }
 }
