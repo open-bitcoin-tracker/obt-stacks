@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class KrakenTick {
@@ -14,7 +15,13 @@ class KrakenTick {
 
 typedef KrakenChannelFactory = WebSocketChannel Function(Uri uri);
 
-WebSocketChannel _defaultFactory(Uri uri) => WebSocketChannel.connect(uri);
+// A phone that changes networks can leave the socket open but dead, with no
+// error: the price would just stop. Unanswered pings close it, which reconnects.
+WebSocketChannel _defaultFactory(Uri uri) => IOWebSocketChannel.connect(
+  uri,
+  pingInterval: const Duration(seconds: 10),
+  connectTimeout: const Duration(seconds: 10),
+);
 
 class KrakenStreamService {
   KrakenStreamService({KrakenChannelFactory? channelFactory})
@@ -98,6 +105,8 @@ class KrakenStreamService {
       return;
     }
     _channel = channel;
+    // A failed connection is also reported on the stream, handled below.
+    channel.ready.ignore();
 
     _sub = channel.stream.listen(
       _onMessage,

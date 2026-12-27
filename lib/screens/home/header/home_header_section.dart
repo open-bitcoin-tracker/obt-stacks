@@ -151,13 +151,17 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
           );
     // When the cached intraday candles have fallen behind "now", skip the live
     // connector so the line ends at the last real candle instead of drawing a
-    // long flat segment across the empty tail. A refetch is already in flight
-    // (fetchIntraday treats stale data as a cache miss), so this is transient.
+    // long flat segment across the empty tail. The controller is already
+    // refetching, so this is transient.
     final intradayStale = usesAllHistory
         ? false
         : context.select<LivePriceController, bool>(
             (c) => c.isIntradayStale(range),
           );
+
+    // A failed refresh only matters once the candles held are out of date; until
+    // then the chart stays up while the controller retries.
+    final showFailed = intradayFailed && intradayStale;
 
     // Convert each historical point by its own day's FX rate (or the scalar
     // `usdToCurrency` fallback if FX history hasn't loaded) and append the
@@ -210,7 +214,9 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
         chartWindowEndMs = nowMs;
       }
     } else {
-      final series = intradaySeries ?? const <HistoryPoint>[];
+      final series = showFailed || intradaySeries == null
+          ? const <HistoryPoint>[]
+          : intradaySeries;
       chartRenderData = priceController.convertedSeriesWithLive(
         series: series,
         currency: currency,
@@ -256,7 +262,7 @@ class _HomeHeaderSectionState extends State<HomeHeaderSection> {
     final currencyEverSwiped = _swipedThisSession || priceSwipeHintDismissed;
 
     return HomeHeader(
-      failed: intradayFailed,
+      failed: showFailed,
       showChart: widget.showChart,
       currentPrice: currentPrice,
       hover: _hover,

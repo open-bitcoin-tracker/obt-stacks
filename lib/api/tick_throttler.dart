@@ -51,15 +51,6 @@ class TickThrottler {
     });
   }
 
-  /// Mark the throttle as having just fired without actually firing. Lets the
-  /// caller reset the cooldown window — e.g. when the user toggles cadence
-  /// from "off" back on and the controller fires once manually so the UI
-  /// catches up; the next throttled tick should then wait a full interval.
-  void markFired() {
-    _lastFiredAt = DateTime.now();
-    cancelPending();
-  }
-
   /// Cancel any pending fire. Use when [interval] changes so a deferred fire
   /// scheduled under the old policy doesn't slip through.
   void cancelPending() {

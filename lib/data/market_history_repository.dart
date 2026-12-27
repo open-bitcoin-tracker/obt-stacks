@@ -34,28 +34,33 @@ class MarketHistoryRepository extends ChangeNotifier {
   final Map<BtcRange, List<HistoryPoint>> _intraday = {};
   final Set<BtcRange> _failed = {};
   final Map<BtcRange, Future<void>> _pending = {};
-  final Map<BtcRange, int> _loading = {};
   Future<void>? _historyPending;
   Future<void>? _fxPending;
+  // What the cache file holds, to skip writes that would change nothing.
+  List<HistoryPoint> _persisted = const [];
   DateTime? lastHistoryFetchedAt;
-  DateTime? lastIntradayFetchedAt;
-  int _generation = 0;
-  int _requestId = 0;
   bool _disposed = false;
 
   List<HistoryPoint> get allHistory => _allHistory;
   FxHistory? get fxHistory => _fxHistory;
   List<HistoryPoint>? intradayFor(BtcRange range) => _intraday[range];
-  bool isIntradayLoading(BtcRange range) => _loading.containsKey(range);
+  bool isIntradayLoading(BtcRange range) => _pending.containsKey(range);
   bool didIntradayFail(BtcRange range) => _failed.contains(range);
 
-  bool isIntradayStale(BtcRange range) {
+  /// Whether the candles are too far behind to join to the live price. Allows
+  /// half a candle beyond [_hasNewCandle] for the refetch to land.
+  bool isIntradayStale(BtcRange range) => _isOlderThan(range, 1.5);
+
+  /// Whether Kraken has started a candle since the newest one held.
+  bool _hasNewCandle(BtcRange range) => _isOlderThan(range, 1);
+
+  bool _isOlderThan(BtcRange range, double candles) {
     final window = OhlcWindow.forRange(range);
     if (window == null) return false;
     final series = _intraday[range];
     if (series == null || series.isEmpty) return true;
     final newest = DateTime.fromMillisecondsSinceEpoch(series.last.timeMs);
-    return _now().difference(newest) > window.candleInterval * 1.5;
+    return _now().difference(newest) > window.candleInterval * candles;
   }
 
   Future<void> loadFxHistory() => _fxPending ??= _loadFxHistory();
@@ -72,6 +77,18 @@ class MarketHistoryRepository extends ChangeNotifier {
     }
   }
 
+  /// Refreshes daily history unless that succeeded within [_historyMaxAge].
+  /// The live price covers today, so only finished days are ever missing.
+  Future<void> refreshHistoryIfStale() {
+    final last = lastHistoryFetchedAt;
+    if (last != null && _now().difference(last).abs() < _historyMaxAge) {
+      return Future.value();
+    }
+    return refreshHistory();
+  }
+
+  static const Duration _historyMaxAge = Duration(hours: 1);
+
   Future<void> refreshHistory() {
     if (_disposed) return Future.value();
     return _historyPending ??= _fetchAllHistory().whenComplete(() {
@@ -80,28 +97,10 @@ class MarketHistoryRepository extends ChangeNotifier {
   }
 
   Future<void> _fetchAllHistory() async {
-    var cached = const <HistoryPoint>[];
-    try {
-      cached = await _cache.load();
-    } on Object catch (error) {
-      if (kDebugMode) debugPrint('History cache unavailable: $error');
-    }
+    // The cache and bundle can't change while the app runs, so read them once.
+    if (_allHistory.isEmpty) await _loadStoredHistory();
     if (_disposed) return;
-    var base = cached;
-    // A new release can extend or correct the bundle even when an older
-    // installation already has a cache. Bundled dates take precedence; retain
-    // cached days beyond the bundle and inside any gaps. Fresh Kraken data
-    // takes precedence over both below.
-    try {
-      base = _mergeByDay(base, await _loadBundled());
-    } on Object catch (error) {
-      if (kDebugMode) debugPrint('Bundled history unavailable: $error');
-    }
-    if (_disposed) return;
-    if (base.isNotEmpty) {
-      _allHistory = List.unmodifiable(base);
-      notifyListeners();
-    }
+    final base = _allHistory;
     final lastTs = base.isNotEmpty ? base.last.timeMs : 0;
     final daysGap = ((_now().millisecondsSinceEpoch - lastTs) / 86400000)
         .ceil()
@@ -113,19 +112,47 @@ class MarketHistoryRepository extends ChangeNotifier {
     final recent = await _ohlc.daily(sinceTs: sinceTs);
     if (_disposed) return;
     if (recent != null && recent.isNotEmpty) {
-      _allHistory = List.unmodifiable(_mergeByDay(base, recent));
+      final merged = _mergeByDay(base, recent);
       lastHistoryFetchedAt = _now();
-      notifyListeners();
+      // Keeping the same list when nothing changed spares a chart rebuild.
+      if (!_historyEquals(merged, base)) {
+        _allHistory = List.unmodifiable(merged);
+        notifyListeners();
+      }
     }
     // Persist bundle repairs and fresh points, skipping redundant writes with
     // flush: true when nothing changed since load.
-    if (_allHistory.isNotEmpty && !_historyEquals(_allHistory, cached)) {
+    if (_allHistory.isNotEmpty && !_historyEquals(_allHistory, _persisted)) {
       try {
-        await _cache.save(_allHistory);
+        final history = _allHistory;
+        await _cache.save(history);
+        _persisted = history;
       } on Object catch (error) {
         if (kDebugMode) debugPrint('History cache write failed: $error');
       }
     }
+  }
+
+  Future<void> _loadStoredHistory() async {
+    try {
+      _persisted = await _cache.load();
+    } on Object catch (error) {
+      if (kDebugMode) debugPrint('History cache unavailable: $error');
+    }
+    if (_disposed) return;
+    var base = _persisted;
+    // A new release can extend or correct the bundle even when an older
+    // installation already has a cache. Bundled dates take precedence; retain
+    // cached days beyond the bundle and inside any gaps. Fresh Kraken data
+    // takes precedence over both.
+    try {
+      base = _mergeByDay(base, await _loadBundled());
+    } on Object catch (error) {
+      if (kDebugMode) debugPrint('Bundled history unavailable: $error');
+    }
+    if (_disposed || base.isEmpty) return;
+    _allHistory = List.unmodifiable(base);
+    notifyListeners();
   }
 
   static bool _historyEquals(List<HistoryPoint> a, List<HistoryPoint> b) {
@@ -164,86 +191,48 @@ class MarketHistoryRepository extends ChangeNotifier {
     return [for (final k in keys) HistoryPoint(k, byDay[k]!)];
   }
 
-  Future<void> fetchIntraday(BtcRange range, {bool force = false}) {
+  /// Fetches [range]'s candles if there are newer ones than those held.
+  Future<void> fetchIntraday(BtcRange range) {
     if (_disposed) return Future.value();
     final pending = _pending[range];
     if (pending != null) return pending;
-    if (!force &&
-        _intraday.containsKey(range) &&
-        !_failed.contains(range) &&
-        !isIntradayStale(range)) {
+    if (!_failed.contains(range) && !_hasNewCandle(range)) {
       return Future.value();
     }
-    final weeks = range.weeks;
-    if (!force && weeks != null) {
-      final month = _intraday[BtcRange.m1];
-      if (month != null &&
-          !_failed.contains(BtcRange.m1) &&
-          !isIntradayStale(BtcRange.m1)) {
-        final take = OhlcWindow.forRange(range)!.takeLast!;
-        _intraday[range] = List.unmodifiable(
-          month.skip(month.length > take ? month.length - take : 0),
-        );
-        _failed.remove(range);
-        notifyListeners();
-        return Future.value();
-      }
+    if (range.isWeeks &&
+        !_failed.contains(BtcRange.m1) &&
+        !_hasNewCandle(BtcRange.m1)) {
+      final month = _intraday[BtcRange.m1]!;
+      final take = OhlcWindow.forRange(range)!.takeLast!;
+      _intraday[range] = List.unmodifiable(
+        month.skip(month.length > take ? month.length - take : 0),
+      );
+      _failed.remove(range);
+      notifyListeners();
+      return Future.value();
     }
-    final request = ++_requestId;
-    _loading[range] = request;
     // Schedule after registering the future so re-entrant consumers see it.
-    late final Future<void> task;
-    task =
-        Future<void>.microtask(
-          () => _fetchIntraday(range, _generation, request),
-        ).whenComplete(() {
-          if (identical(_pending[range], task)) _pending.remove(range);
-        });
+    final task = Future<void>.microtask(() => _fetchIntraday(range));
     _pending[range] = task;
     notifyListeners();
     return task;
   }
 
-  Future<void> _fetchIntraday(
-    BtcRange range,
-    int generation,
-    int request,
-  ) async {
+  Future<void> _fetchIntraday(BtcRange range) async {
+    final List<HistoryPoint>? points;
     try {
-      if (_disposed ||
-          generation != _generation ||
-          _loading[range] != request) {
-        return;
-      }
-      final points = await _ohlc.intraday(range);
-      if (_disposed || generation != _generation) return;
-      if (points == null) {
-        _failed.add(range);
-      } else {
-        _intraday[range] = List.unmodifiable(points);
-        lastIntradayFetchedAt = _now();
-        _failed.remove(range);
-        if (range == BtcRange.m1) {
-          for (final r in btcRangeWeeks) {
-            _intraday.remove(r);
-          }
-        }
-      }
+      points = _disposed ? null : await _ohlc.intraday(range);
     } finally {
-      if (!_disposed && _loading[range] == request) {
-        _loading.remove(range);
-        notifyListeners();
-      }
+      _pending.remove(range); // or the range could never be fetched again
     }
-  }
-
-  void invalidateIntraday() {
-    _generation++;
-    _pending.clear();
-    _loading.clear();
-    _intraday.clear();
-    _failed.clear();
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    if (points == null) {
+      _failed.add(range);
+    } else {
+      _intraday[range] = List.unmodifiable(points);
+      _failed.remove(range);
+    }
+    notifyListeners();
   }
 
   @override

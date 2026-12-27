@@ -256,6 +256,7 @@ class StacksCryptoService {
            ),
        _bio = biometricVault ?? _BiometricStorageVault();
 
+  // Only read for wraps made before the salt was stored with the wrap.
   static const _kKdfSalt = 'stacks_crypto_kdf_salt';
   static const _kDekWrappedPin = 'stacks_crypto_dek_wrapped_pin';
 
@@ -268,29 +269,31 @@ class StacksCryptoService {
   List<int> newDek() => _randomBytes(32);
 
   /// True iff a PIN-wrapped DEK exists on disk.
-  Future<bool> hasPinWrappedDek() async {
-    final wrapped = await _storage.read(key: _kDekWrappedPin);
+  Future<bool> hasPinWrappedDek() async => await _readPinWrap() != null;
+
+  /// The wrap is stored as `salt:envelope` in one value. As two values, a PIN
+  /// change interrupted between them would pair the new salt with the old wrap,
+  /// which no PIN can open.
+  Future<({String salt, String wrapped})?> _readPinWrap() async {
+    final stored = await _storage.read(key: _kDekWrappedPin);
+    if (stored == null) return null;
+    final split = stored.indexOf(':'); // never occurs in base64
+    if (split >= 0) {
+      return (
+        salt: stored.substring(0, split),
+        wrapped: stored.substring(split + 1),
+      );
+    }
     final salt = await _storage.read(key: _kKdfSalt);
-    return wrapped != null && salt != null;
+    return salt == null ? null : (salt: salt, wrapped: stored);
   }
 
   /// First-time setup: generate a fresh DEK, derive a PIN KEK, wrap and
   /// persist. Returns the in-memory DEK so the caller can immediately encrypt
   /// the initial stacks blob in the same atomic transaction.
   Future<List<int>> initWithPin(String pin) async {
-    final salt = _randomBytes(16);
-    final dek = _randomBytes(32);
-    // Argon2id + AES-GCM on a worker isolate so the PIN screen stays live.
-    final wrapped = await compute(
-      _deriveAndWrap,
-      _DeriveAndWrapArgs(
-        pinBytes: utf8.encode(pin),
-        salt: salt,
-        plaintext: dek,
-      ),
-    );
-    await _storage.write(key: _kKdfSalt, value: base64.encode(salt));
-    await _storage.write(key: _kDekWrappedPin, value: wrapped);
+    final dek = newDek();
+    await rewrapPin(dek, pin);
     return dek;
   }
 
@@ -298,11 +301,10 @@ class StacksCryptoService {
   /// (or corrupt storage / missing data).
   Future<List<int>?> unwrapDekWithPin(String pin) async {
     // Read plain data on the main isolate (storage handles can't cross).
-    final saltB64 = await _storage.read(key: _kKdfSalt);
-    final wrappedStr = await _storage.read(key: _kDekWrappedPin);
-    if (saltB64 == null || wrappedStr == null) return null;
-    final salt = base64.decode(saltB64);
-    final envelope = _decodeEnvelopeStatic(wrappedStr);
+    final stored = await _readPinWrap();
+    if (stored == null) return null;
+    final salt = base64.decode(stored.salt);
+    final envelope = _decodeEnvelopeStatic(stored.wrapped);
     if (envelope == null) return null;
     // Argon2id + AES-GCM on a worker isolate — keeps the PIN screen responsive.
     return compute(
@@ -321,6 +323,7 @@ class StacksCryptoService {
   /// existing stacks blob doesn't need to be re-encrypted.
   Future<void> rewrapPin(List<int> dek, String newPin) async {
     final salt = _randomBytes(16);
+    // Argon2id + AES-GCM on a worker isolate so the PIN screen stays live.
     final wrapped = await compute(
       _deriveAndWrap,
       _DeriveAndWrapArgs(
@@ -329,8 +332,10 @@ class StacksCryptoService {
         plaintext: dek,
       ),
     );
-    await _storage.write(key: _kKdfSalt, value: base64.encode(salt));
-    await _storage.write(key: _kDekWrappedPin, value: wrapped);
+    await _storage.write(
+      key: _kDekWrappedPin,
+      value: '${base64.encode(salt)}:$wrapped',
+    );
   }
 
   /// Wipe all wraps (PIN + biometric). Caller is responsible for also wiping

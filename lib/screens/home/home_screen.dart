@@ -129,11 +129,11 @@ class _HomeScreenState extends State<HomeScreen>
     _scrollCtrl.addListener(_onScroll);
     final app = context.read<AppStateNotifier>();
     _prevNeedsData = _needsData(app);
-    // Deferred to a post-frame callback so fetchIntraday's notifyListeners
+    // Deferred to a post-frame callback so the fetch's notifyListeners
     // doesn't run during the in-progress mount and trip markNeedsBuild.
     if (_prevNeedsData) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _maybeFetchIntraday(app.btcRange);
+        if (mounted) _showRange(app.btcRange);
       });
     }
   }
@@ -152,7 +152,7 @@ class _HomeScreenState extends State<HomeScreen>
     final nowNeeds = _needsData(app) || isLandscape;
     if (nowNeeds && !_prevNeedsData) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _maybeFetchIntraday(app.btcRange);
+        if (mounted) _showRange(app.btcRange);
       });
     }
     _prevNeedsData = nowNeeds;
@@ -193,17 +193,8 @@ class _HomeScreenState extends State<HomeScreen>
     if (t != _headerHairline.value) _headerHairline.value = t;
   }
 
-  void _maybeFetchIntraday(BtcRange range, {bool force = false}) {
-    final controller = context.read<LivePriceController>();
-    if (!_isIntradayRange(range)) {
-      controller.setActiveIntradayRange(null);
-      return;
-    }
-    controller.setActiveIntradayRange(range);
-    controller.fetchIntraday(range, force: force);
-  }
-
-  bool _isIntradayRange(BtcRange range) => range.isShortRange;
+  void _showRange(BtcRange range) =>
+      context.read<LivePriceController>().setVisibleRange(range);
 
   @override
   Widget build(BuildContext context) {
@@ -258,18 +249,14 @@ class _HomeScreenState extends State<HomeScreen>
       showChart: effectiveShowChart,
       onRange: (r) {
         app.setBtcRange(r);
-        if (effectiveShowChart) _maybeFetchIntraday(r);
+        if (effectiveShowChart) _showRange(r);
       },
       onRetry: () {
         AppHaptics.light();
         context.read<LivePriceController>().restartStream();
-        _maybeFetchIntraday(app.btcRange, force: true);
+        _showRange(app.btcRange);
       },
       onOpenConverter: widget.onOpenConverter,
-    );
-
-    final content = SliverMainAxisGroup(
-      slivers: _buildOrderedSlivers(context, app),
     );
 
     // The "Stacks" section title pins below the header and stays put while the
@@ -469,7 +456,10 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   )
                 else
-                  SliverPadding(padding: stacksAreaPadding, sliver: content),
+                  SliverPadding(
+                    padding: stacksAreaPadding,
+                    sliver: _stacksSliver(app),
+                  ),
               ],
             ],
           ),
@@ -478,50 +468,22 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Preserves home-widget order while each section owns a lazy sliver.
-  List<Widget> _buildOrderedSlivers(
-    BuildContext context,
-    AppStateNotifier app,
-  ) {
-    final result = <Widget>[];
-    for (var i = 0; i < app.homeWidgetOrder.length; i++) {
-      final hw = app.homeWidgetOrder[i];
-      final List<Widget> children;
-      switch (hw) {
-        case HomeWidget.stacks:
-          children = _stacksBlock(context, app);
-      }
-      if (children.isEmpty) continue;
-      if (result.isNotEmpty) {
-        result.add(
-          const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
-        );
-      }
-      result.addAll(children);
-    }
-    return result;
-  }
-
-  List<Widget> _stacksBlock(BuildContext context, AppStateNotifier app) {
+  Widget _stacksSliver(AppStateNotifier app) {
     final stacks = app.stacks;
     final currency = app.currency;
     final showTotal = app.showPortfolio && stacks.length >= 2;
-    final totalSats = stacks.fold<int>(0, (sum, s) => sum + s.sats);
-    return [
-      if (stacks.isNotEmpty)
-        HomeStackSliver(
-          stacks: stacks,
-          currency: currency,
-          btcDisplayMode: app.btcDisplayMode,
-          totalCard: showTotal
-              ? PortfolioTotalCard(
-                  app: app,
-                  totalSats: totalSats,
-                  currency: currency,
-                )
-              : null,
-        ),
-    ];
+    return HomeStackSliver(
+      stacks: stacks,
+      currency: currency,
+      btcDisplayMode: app.btcDisplayMode,
+      totalCard: showTotal
+          ? PortfolioTotalCard(
+              app: app,
+              totalSats: stacks.fold<int>(0, (sum, s) => sum + s.sats),
+              currency: currency,
+            )
+          : null,
+    );
   }
 
   void _onAddStackTap() {

@@ -1,3 +1,4 @@
+import '../data/app_enums.dart';
 import '../state/app_state_notifier.dart';
 import 'stacks_auth_service.dart';
 import 'stacks_crypto_service.dart';
@@ -58,6 +59,9 @@ class StacksUnlockOrchestrator {
       }
       return UnlockOutcome.success;
     }
+    // Encrypted stacks whose key is gone. Minting a new key here would
+    // overwrite them with an empty list.
+    if (_app.stacksEncryptedAtRest) return UnlockOutcome.corruptBlob;
     // Legacy path: no DEK wrap yet. Verify against the existing PIN hash,
     // then perform the migration so the next unlock uses the wrapped path.
     final ok = await _auth.verifyPin(pin);
@@ -95,6 +99,7 @@ class StacksUnlockOrchestrator {
   /// [StacksAuthService.authenticateDevice], then mint a DEK and persist
   /// it in the biometric Keystore slot.
   Future<UnlockOutcome> migrateOrInitDeviceMode() async {
+    _checkNotEncrypted();
     final ok = await _auth.authenticateDevice(
       reason: 'Confirm to enable device unlock',
     );
@@ -106,18 +111,30 @@ class StacksUnlockOrchestrator {
     final dek = _crypto.newDek();
     final bound = await _crypto.addBiometricWrap(dek);
     if (!bound) return UnlockOutcome.wrongCredential;
-    await _app.adoptDek(dek);
+    await _app.adoptDek(dek, mode: StacksAuthMode.device);
     return UnlockOutcome.success;
   }
 
   /// First-time setup or migration for PIN mode (used by the PIN setup
   /// screen — covers both new users and legacy users who had `stacksAuthMode
   /// = off` but are now setting a PIN for the first time).
-  Future<List<int>> initPinMode(String pin) async {
+  Future<void> initPinMode(String pin) async {
+    _checkNotEncrypted();
     final dek = await _crypto.initWithPin(pin);
-    await _app.adoptDek(dek);
-    return dek;
+    await _app.adoptDek(dek, mode: StacksAuthMode.pin);
   }
+
+  /// Setup mints a new key, which must never replace the one that existing
+  /// encrypted stacks depend on.
+  void _checkNotEncrypted() {
+    if (_app.stacksEncryptedAtRest) {
+      throw StateError('Stacks are already encrypted');
+    }
+  }
+
+  // Both transitions between lock types go: add the new key, save the new
+  // mode, and only then remove the old key. Interrupted at any point, the mode
+  // on disk still has a key that works.
 
   /// Mode transition: the user is currently unlocked under PIN and wants to
   /// move to device. We add a biometric wrap of the same DEK, then drop the
@@ -127,6 +144,7 @@ class StacksUnlockOrchestrator {
   Future<bool> switchPinToDevice(List<int> dek) async {
     final bound = await _crypto.addBiometricWrap(dek);
     if (!bound) return false;
+    await _app.setStacksAuthMode(StacksAuthMode.device);
     await _crypto.removePinWrap();
     await _auth.clearPin();
     return true;
@@ -138,6 +156,7 @@ class StacksUnlockOrchestrator {
   Future<void> switchDeviceToPin(List<int> dek, String newPin) async {
     await _crypto.rewrapPin(dek, newPin);
     await _auth.setPin(newPin);
+    await _app.setStacksAuthMode(StacksAuthMode.pin);
     await _crypto.removeBiometricWrap();
   }
 
@@ -154,9 +173,7 @@ class StacksUnlockOrchestrator {
   /// and clear stacks from memory. Used by "Reset stacks lock" (formerly
   /// "Forget PIN") and by the corrupt-blob recovery path.
   Future<void> resetEverything() async {
-    await _crypto.wipeAllWraps();
-    await _auth.clearPin();
     _app.clearStacks();
-    await _app.clearEncryptionAndSave();
+    await switchToOff();
   }
 }

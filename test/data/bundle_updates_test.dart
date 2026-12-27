@@ -118,13 +118,20 @@ void main() {
     'a longer bundle changes range selection and conversions without constants',
     () async {
       var bundle = [point('2026-01-01', 50), point('2026-01-02', 60)];
-      final repo = MarketHistoryRepository(
-        ohlc: _Daily(),
-        cache: _MemoryCache([]),
-        loadBundled: () async => bundle,
-        now: () => DateTime.utc(2026, 10, 18),
-      );
-      addTearDown(repo.dispose);
+      final cache = _MemoryCache([]);
+      // Each launch of the app has its own repository over the same cache.
+      MarketHistoryRepository launch() {
+        final repo = MarketHistoryRepository(
+          ohlc: _Daily(),
+          cache: cache,
+          loadBundled: () async => bundle,
+          now: () => DateTime.utc(2026, 10, 18),
+        );
+        addTearDown(repo.dispose);
+        return repo;
+      }
+
+      var repo = launch();
       final slicer = ChartSlicer();
       final projector = ChartSeriesProjector();
       await repo.refreshHistory();
@@ -135,6 +142,7 @@ void main() {
         usdToCurrencyFallback: 1,
       );
       bundle = [...bundle, point('2026-10-16', 100), point('2026-10-17', 110)];
+      repo = launch();
       await repo.refreshHistory();
       final range = slicer.slice(repo.allHistory, BtcRange.m3);
       expect(range.map((p) => p.priceUsd), [100, 110]);

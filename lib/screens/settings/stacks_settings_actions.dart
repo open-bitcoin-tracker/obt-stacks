@@ -84,13 +84,11 @@ abstract final class StacksSettingsActions {
     AppStateNotifier app,
   ) async {
     if (app.stacksAuthMode == StacksAuthMode.off) return;
-    final orch = context.read<StacksUnlockOrchestrator>();
-    await orch.switchToOff();
-    app.setStacksAuthMode(StacksAuthMode.off);
+    await context.read<StacksUnlockOrchestrator>().switchToOff();
   }
 
-  /// Coordinates an auth-mode transition: re-auth where needed, swap wraps via
-  /// the orchestrator, and update the notifier on success. Each branch covers
+  /// Coordinates an auth-mode transition: re-auth where needed, then let the
+  /// orchestrator swap the keys and save the new mode. Each branch covers
   /// one (current → next) pair so a misroute simply does nothing.
   static Future<void> _applyModeChange(
     BuildContext context,
@@ -106,7 +104,6 @@ abstract final class StacksSettingsActions {
       final ok = await _reauthenticate(context, current);
       if (!ok || !context.mounted) return;
       await orch.switchToOff();
-      app.setStacksAuthMode(StacksAuthMode.off);
       return;
     }
 
@@ -124,9 +121,7 @@ abstract final class StacksSettingsActions {
         if (!context.mounted) return;
         if (outcome != UnlockOutcome.success) {
           await showBiometricNotEnrolledDialog(context);
-          return;
         }
-        app.setStacksAuthMode(StacksAuthMode.device);
         return;
       }
       // pin → device: re-auth via PIN to obtain DEK, then add biometric wrap
@@ -144,12 +139,9 @@ abstract final class StacksSettingsActions {
         return;
       }
       final bound = await orch.switchPinToDevice(dek);
-      if (!context.mounted) return;
-      if (!bound) {
+      if (!bound && context.mounted) {
         await showBiometricNotEnrolledDialog(context);
-        return;
       }
-      app.setStacksAuthMode(StacksAuthMode.device);
       return;
     }
 
@@ -166,15 +158,12 @@ abstract final class StacksSettingsActions {
       final newPin = await _promptForNewPin(context);
       if (newPin == null || !context.mounted) return;
       await orch.switchDeviceToPin(dek, newPin);
-      app.setStacksAuthMode(StacksAuthMode.pin);
       return;
     }
-    // off → pin: collect a PIN; the setup screen mints + adopts the DEK.
-    final result = await Navigator.of(context).push<Object?>(
+    // off → pin: the setup screen collects a PIN and turns the lock on.
+    await Navigator.of(context).push<Object?>(
       MaterialPageRoute<Object?>(builder: (_) => const PinEntryScreen.setup()),
     );
-    if (result != true || !context.mounted) return;
-    app.setStacksAuthMode(StacksAuthMode.pin);
   }
 
   static Future<bool> _reauthenticate(
@@ -219,7 +208,6 @@ abstract final class StacksSettingsActions {
     final confirmed = await showForgetPinDialog(context);
     if (confirmed != true || !context.mounted) return;
     await context.read<StacksUnlockOrchestrator>().resetEverything();
-    app.setStacksAuthMode(StacksAuthMode.off);
   }
 
   static void _toast(BuildContext context, String message) {

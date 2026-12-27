@@ -103,7 +103,6 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
   String? get converterFiatModeActiveSlot => _state.converterFiatModeActiveSlot;
   String? get converterSatsModeRaw => _state.converterSatsModeRaw;
   String? get converterSatsModeActiveSlot => _state.converterSatsModeActiveSlot;
-  List<HomeWidget> get homeWidgetOrder => _state.homeWidgetOrder;
 
   void setCurrency(Currency value) =>
       _update((s) => s.copyWith(currency: value));
@@ -193,7 +192,6 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
       _update((s) => s.copyWith(priceSwipeHintDismissed: true));
   void dismissMeasureHint() =>
       _update((s) => s.copyWith(measureHintDismissed: true));
-  void setShowChart(bool value) => _update((s) => s.copyWith(showChart: value));
   void setShowPriceDelta(bool value) =>
       _update((s) => s.copyWith(showPriceDelta: value));
   void setShowHighLow(bool value) =>
@@ -218,8 +216,20 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
   void setLogScale(bool value) => _update((s) => s.copyWith(logScale: value));
   void setBitcoinDisplayMode(BtcDisplayMode value) =>
       _update((s) => s.copyWith(btcDisplayMode: value));
-  void setStacksAuthMode(StacksAuthMode value) =>
-      _update((s) => s.copyWith(stacksAuthMode: value));
+
+  /// Completes once the mode is on disk, so a lock transition can wait for it
+  /// before deleting the key the previous mode needed.
+  Future<void> setStacksAuthMode(StacksAuthMode value) {
+    _setAuthMode(value);
+    return _saveNow();
+  }
+
+  void _setAuthMode(StacksAuthMode value) {
+    if (_state.stacksAuthMode == value) return;
+    _state = _state.copyWith(stacksAuthMode: value);
+    notifyListeners();
+  }
+
   void setStacksLockTimeout(StacksLockTimeout value) =>
       _update((s) => s.copyWith(stacksLockTimeout: value));
   void setLanguage(LanguagePref value) =>
@@ -296,17 +306,6 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
-  void reorderHomeWidgets(int oldIndex, int newIndex) {
-    if (oldIndex == newIndex) return;
-    _update((s) {
-      final next = [...s.homeWidgetOrder];
-      final adjusted = newIndex > oldIndex ? newIndex - 1 : newIndex;
-      final moved = next.removeAt(oldIndex);
-      next.insert(adjusted, moved);
-      return s.copyWith(homeWidgetOrder: next);
-    });
-  }
-
   /// Decrypt the stacks envelope using [dek] and populate the in-memory
   /// stacks list. Returns true on success. Returns false if the envelope is
   /// missing (programming error — caller should check [stacksEncryptedAtRest]
@@ -330,16 +329,18 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// Adopt a DEK and immediately persist the current state under it. Used by
-  /// the migration path after [StacksCryptoService.initWithPin] returns.
-  Future<void> adoptDek(List<int> dek) async {
+  /// Adopt a DEK and immediately persist the current state under it. When
+  /// enabling the lock, pass its [mode]: the mode and the envelope must land in
+  /// the same write, or a crash in between leaves encrypted stacks that the app
+  /// doesn't know are locked.
+  Future<void> adoptDek(List<int> dek, {StacksAuthMode? mode}) {
     _dek = dek;
-    _cancelPendingSave(); // this save carries the full latest state
-    await _repo.save(_state, dek: dek);
+    if (mode != null) _setAuthMode(mode);
+    return _saveNow();
   }
 
-  /// Drop the cached envelope (decrypt-back path) and persist the current
-  /// state as plaintext. Used when the user disables the lock entirely.
+  /// Turn the lock off: drop the cached envelope and persist the current state
+  /// as plaintext, together with the "off" mode, in one write.
   Future<void> clearEncryptionAndSave() async {
     _dek = null;
     _cancelPendingSave(); // this save carries the full latest state
@@ -351,7 +352,8 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
     // envelope is undecryptable and the stacks are effectively lost.
     await _repo.drainPendingSaves();
     _repo.clearEncryptedStacks();
-    await _repo.save(_state);
+    _setAuthMode(StacksAuthMode.off);
+    await _saveNow();
   }
 
   void _update(AppState Function(AppState) mutate) {
@@ -365,15 +367,15 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
     _state = next;
     notifyListeners();
     if (stacksChanged) {
-      _saveNow();
+      unawaited(_saveNow());
     } else {
       _saveTimer ??= Timer(saveDebounceWindow, _saveNow);
     }
   }
 
-  void _saveNow() {
-    _cancelPendingSave();
-    unawaited(_repo.save(_state, dek: _dek));
+  Future<void> _saveNow() {
+    _cancelPendingSave(); // this save carries the full latest state
+    return _repo.save(_state, dek: _dek);
   }
 
   void _cancelPendingSave() {
@@ -385,7 +387,7 @@ class AppStateNotifier extends ChangeNotifier with WidgetsBindingObserver {
   /// lifecycle hook below so a backgrounded app never sits on unsaved input.
   void flushPendingSave() {
     if (_saveTimer == null) return;
-    _saveNow();
+    unawaited(_saveNow());
   }
 
   @override

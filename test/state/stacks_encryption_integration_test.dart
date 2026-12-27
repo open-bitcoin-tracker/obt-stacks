@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:open_bitcoin_tracker/data/data.dart';
+import 'package:open_bitcoin_tracker/services/stacks_auth_service.dart';
 import 'package:open_bitcoin_tracker/services/stacks_crypto_service.dart';
+import 'package:open_bitcoin_tracker/services/stacks_unlock_orchestrator.dart';
 import 'package:open_bitcoin_tracker/state/state.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -286,6 +288,115 @@ void main() {
     });
   });
 
+  group('interrupted lock changes', () {
+    const seed = {
+      'btc_tracker':
+          '{"currency":"USD","stacks":[{"id":"a","name":"Cold","sats":100}]}',
+    };
+    StacksUnlockOrchestrator orchestrator(_Harness h) =>
+        StacksUnlockOrchestrator(
+          app: h.notifier,
+          auth: StacksAuthService(
+            storage: h.secure,
+            elapsedRealtimeMs: () async => null,
+          ),
+          crypto: h.crypto,
+        );
+    Map<String, dynamic> saved(_Harness h) =>
+        jsonDecode(h.prefs.getString('btc_tracker')!) as Map<String, dynamic>;
+
+    test('turning the lock on or off saves the mode with the stacks', () async {
+      final h = await build(initialPrefs: seed);
+      final orch = orchestrator(h);
+      await orch.initPinMode('1234');
+      expect(saved(h)['stacksEnc'], isNotNull);
+      expect(saved(h)['stacksAuthMode'], 'pin');
+
+      await orch.switchToOff();
+      expect(saved(h).containsKey('stacksEnc'), isFalse);
+      expect(saved(h)['stacksAuthMode'], 'off');
+      expect(saved(h)['stacks'], hasLength(1));
+    });
+
+    test('the old key goes only after the new mode is saved', () async {
+      final h = await build(initialPrefs: seed);
+      final orch = orchestrator(h);
+      await orch.initPinMode('1234');
+      final dek = h.notifier.currentDek!;
+
+      final modesAtDelete = <Object?>[];
+      h.secure.onDelete = (key) {
+        if (key.startsWith('stacks_crypto_')) {
+          modesAtDelete.add(saved(h)['stacksAuthMode']);
+        }
+      };
+      expect(await orch.switchPinToDevice(dek), isTrue);
+      expect(modesAtDelete, ['device', 'device']);
+
+      h.bio.onDelete = () => modesAtDelete.add(saved(h)['stacksAuthMode']);
+      modesAtDelete.clear();
+      await orch.switchDeviceToPin(dek, '5678');
+      expect(modesAtDelete, ['pin']);
+
+      h.notifier.relock();
+      expect(await orch.unlockWithPin('5678'), UnlockOutcome.success);
+      expect(h.notifier.stacks.single.name, 'Cold');
+    });
+
+    test(
+      'a PIN change is one write, and older two-value keys still open',
+      () async {
+        final h = await build(initialPrefs: seed);
+        final dek = await h.crypto.initWithPin('1234');
+        final writes = <String>[];
+        h.secure.onWrite = writes.add;
+        await h.crypto.rewrapPin(dek, '5678');
+        expect(writes, hasLength(1));
+        expect(await h.crypto.unwrapDekWithPin('5678'), dek);
+        expect(await h.crypto.unwrapDekWithPin('1234'), isNull);
+
+        // The layout written by v1.11.4 and earlier.
+        const wrapKey = 'stacks_crypto_dek_wrapped_pin';
+        final parts = h.secure.snapshot()[wrapKey]!.split(':');
+        h.secure.restore({
+          'stacks_crypto_kdf_salt': parts[0],
+          wrapKey: parts[1],
+        });
+        expect(await h.crypto.hasPinWrappedDek(), isTrue);
+        expect(await h.crypto.unwrapDekWithPin('5678'), dek);
+      },
+    );
+
+    test('a reset drops the stacks and the lock before the keys', () async {
+      final h = await build(initialPrefs: seed);
+      final orch = orchestrator(h);
+      await orch.initPinMode('1234');
+      h.notifier.relock();
+      final modes = <Object?>{};
+      h.secure.onDelete = (_) => modes.add(saved(h)['stacksAuthMode']);
+      await orch.resetEverything();
+      expect(modes, {'off'});
+      expect(saved(h).containsKey('stacksEnc'), isFalse);
+      expect(saved(h)['stacks'], isEmpty);
+    });
+
+    test('a missing key never lets a new one replace the stacks', () async {
+      final h = await build(initialPrefs: seed);
+      final orch = orchestrator(h);
+      await StacksAuthService(storage: h.secure).setPin('1234');
+      await orch.initPinMode('1234');
+      final envelope = saved(h)['stacksEnc'];
+      h.notifier.relock();
+      await h.crypto.removePinWrap();
+
+      expect(await orch.unlockWithPin('1234'), UnlockOutcome.corruptBlob);
+      await expectLater(orch.initPinMode('1234'), throwsStateError);
+      await expectLater(orch.migrateOrInitDeviceMode(), throwsStateError);
+      expect(await h.crypto.hasPinWrappedDek(), isFalse);
+      expect(saved(h)['stacksEnc'], envelope);
+    });
+  });
+
   group('mid-migration crash recovery', () {
     test('orphan wrap with no envelope: PIN exists but stacks still '
         'plaintext', () async {
@@ -338,6 +449,8 @@ class _Harness {
 
 class _FakeSecureStorage implements FlutterSecureStorage {
   final Map<String, String> _data = {};
+  void Function(String key)? onDelete;
+  void Function(String key)? onWrite;
 
   Map<String, String> snapshot() => Map.of(_data);
   void restore(Map<String, String> from) {
@@ -368,6 +481,7 @@ class _FakeSecureStorage implements FlutterSecureStorage {
     MacOsOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    onWrite?.call(key);
     if (value == null) {
       _data.remove(key);
     } else {
@@ -385,6 +499,7 @@ class _FakeSecureStorage implements FlutterSecureStorage {
     MacOsOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    onDelete?.call(key);
     _data.remove(key);
   }
 
@@ -394,6 +509,7 @@ class _FakeSecureStorage implements FlutterSecureStorage {
 
 class _FakeBioVault implements BiometricVault {
   String? _value;
+  void Function()? onDelete;
 
   @override
   Future<bool> isAvailable() async => true;
@@ -408,6 +524,7 @@ class _FakeBioVault implements BiometricVault {
 
   @override
   Future<void> delete() async {
+    onDelete?.call();
     _value = null;
   }
 }

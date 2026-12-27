@@ -78,10 +78,7 @@ void main() {
     () async {
       final day = repo.fetchIntraday(BtcRange.d1);
       final week = repo.fetchIntraday(BtcRange.w1);
-      expect(
-        identical(day, repo.fetchIntraday(BtcRange.d1, force: true)),
-        isTrue,
-      );
+      expect(identical(day, repo.fetchIntraday(BtcRange.d1)), isTrue);
       await _requestsStarted();
       expect(ohlc.requests[BtcRange.d1], hasLength(1));
       expect(repo.isIntradayLoading(BtcRange.d1), isTrue);
@@ -98,19 +95,60 @@ void main() {
     },
   );
 
-  test('invalidated requests cannot overwrite the fresh response', () async {
-    final old = repo.fetchIntraday(BtcRange.d1);
-    await _requestsStarted();
-    repo.invalidateIntraday();
-    final fresh = repo.fetchIntraday(BtcRange.d1);
-    await _requestsStarted();
-    final requests = ohlc.requests[BtcRange.d1]!;
-    requests.last.complete([HistoryPoint(now.millisecondsSinceEpoch, 200)]);
-    await fresh;
-    requests.first.complete([HistoryPoint(now.millisecondsSinceEpoch, 100)]);
-    await old;
-    expect(repo.intradayFor(BtcRange.d1)!.single.priceUsd, 200);
-  });
+  test(
+    'candles are downloaded again only once a new one has started',
+    () async {
+      HistoryPoint candle() => HistoryPoint(now.millisecondsSinceEpoch, 100);
+      Future<void> check(int expectedRequests, {bool fails = false}) async {
+        final task = repo.fetchIntraday(BtcRange.d1);
+        await _requestsStarted();
+        final requests = ohlc.requests[BtcRange.d1]!;
+        expect(requests, hasLength(expectedRequests));
+        if (!requests.last.isCompleted) {
+          requests.last.complete(fails ? null : [candle()]);
+        }
+        await task;
+      }
+
+      await check(1);
+      now = now.add(const Duration(minutes: 14));
+      await check(1);
+      now = now.add(const Duration(minutes: 2));
+      await check(2, fails: true);
+      // A failure keeps the candles held, and the next check retries.
+      expect(repo.didIntradayFail(BtcRange.d1), isTrue);
+      expect(repo.intradayFor(BtcRange.d1), hasLength(1));
+      await check(3);
+      expect(repo.didIntradayFail(BtcRange.d1), isFalse);
+    },
+  );
+
+  test(
+    'daily history refreshes hourly, or right away after a failure',
+    () async {
+      Future<void> check(int expectedRequests, {bool fails = false}) async {
+        final task = repo.refreshHistoryIfStale();
+        await _requestsStarted();
+        expect(ohlc.dailyRequests, hasLength(expectedRequests));
+        if (!ohlc.dailyRequests.last.isCompleted) {
+          ohlc.dailyRequests.last.complete(
+            fails ? null : [HistoryPoint(now.millisecondsSinceEpoch, 200)],
+          );
+        }
+        await task;
+      }
+
+      await check(1, fails: true);
+      await check(2);
+      final held = repo.allHistory;
+      now = now.add(const Duration(minutes: 59));
+      await check(2);
+      now = now.add(const Duration(minutes: 2));
+      await check(3);
+      // Unchanged prices keep the same list, so the chart isn't redrawn.
+      expect(repo.allHistory, same(held));
+    },
+  );
 
   test('week windows reuse a fresh month without another request', () async {
     final month = repo.fetchIntraday(BtcRange.m1);

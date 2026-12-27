@@ -56,7 +56,8 @@ void main() {
     test('tampered wrapped DEK fails to unwrap', () async {
       await crypto.initWithPin('pw');
       final stored = await storage.read(key: 'stacks_crypto_dek_wrapped_pin');
-      final tampered = _flipByteInEnvelope(stored!, field: 'c');
+      final [salt, wrapped] = stored!.split(':');
+      final tampered = '$salt:${_flipByteInEnvelope(wrapped, field: 'c')}';
       await storage.write(
         key: 'stacks_crypto_dek_wrapped_pin',
         value: tampered,
