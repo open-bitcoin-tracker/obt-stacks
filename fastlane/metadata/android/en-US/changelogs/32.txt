@@ -1,0 +1,4 @@
+- Two fingers on the price chart now show the price and date of both points.
+- One finger fades the line up to that point, so the change since then stands out.
+- It's easier to land on the highest and lowest prices.
+- The line starts exactly where the selected range does.
