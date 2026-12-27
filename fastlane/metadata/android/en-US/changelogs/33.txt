@@ -1,0 +1,4 @@
+- Changing your PIN or stack lock is safer: your stacks stay readable even if the app closes partway through.
+- The price reconnects by itself when the connection drops, and keeps updating in split screen.
+- Every chart range stays up to date while the app is open.
+- The app uses less data.
